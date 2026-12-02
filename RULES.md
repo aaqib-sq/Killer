@@ -46,3 +46,7 @@ Koi bhi naya rasta banane se pehle, kam se kam 5 tarike likho jinse ye fail ho s
 - UserService process mein Killer ka Application subclass kabhi nahi banta, `onCreate()` nahi chalta. Service ke andar koi singleton, Context API, ya ContentResolver use mat karo.
 - `bindUserService(args, conn)` void hai; `unbindUserService(args, conn, remove)` — run end par `remove=true`.
 - `ShizukuStatus` mein "installed" state nahi hai — `pingBinder()` hi kaafi hai; package naam guess mat karo.
+- `ShizukuProvider` **`<application>` ke ANDAR** likhna lazmi hai — `<manifest>` ke andar seedha likhne par AAPT "unexpected element <provider>" dekar build fail karta hai (Slice 12, CI ne pakda).
+
+## R11 — Naya enable-card Home par bhi lazmi (Slice 13)
+Permissions screen sirf pehli-baari setup par dikhta hai — jiska setup ho chuka hai use wo screen kabhi nahi dikhti. **Har naya enable-card Home screen par bhi hona lazmi hai**, warna feature maujood hokar bhi band hai (Slice 12 ka Shizuku card isi liye Aaqib ko dikha hi nahi). Home wala card Permissions wale card ke teenon states (NotRunning / NeedsPermission / Ready) bilkul waise hi dikhayega, aur kabhi closing ko gate nahi karega.
