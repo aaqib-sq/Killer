@@ -23,6 +23,20 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Killer">
 
+        <!-- Slice 12: Shizuku fast close. The provider publishes Shizuku's
+             binder to this app (Shizuku-API guide: "Acquire the Binder"). It
+             MUST live inside <application> — a direct child of <manifest>
+             fails AAPT ("unexpected element <provider>"). The
+             INTERACT_ACROSS_USERS_FULL permission protects the provider from
+             normal apps; it is not a runtime permission this app requests. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

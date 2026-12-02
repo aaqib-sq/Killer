@@ -518,6 +518,15 @@ object AppKillerEngine {
         onProgress: (KillProgress) -> Unit = {},
         serviceProvider: () -> AppKillerAccessibilityService? = { AppKillerAccessibilityService.instance },
         startActivityAction: (Intent) -> Unit = { context.startActivity(it) },
+        // Slice 12: fast path via Shizuku. Null = unavailable; the engine
+        // falls back to the Settings path. Injectable so tests can fake it.
+        shizuku: ShizukuForceStopper? = null,
+        // Protection check, injectable for the same reason. The default is
+        // exactly the checks the loop used before Slice 12.
+        isProtected: (String) -> Boolean = { pkg ->
+            AppCategories.isCore(pkg) || isLauncher(context, pkg) || pkg in protectedPackages ||
+                KeepSafe.reasonToKeep(context, pkg) != null
+        },
     ): KillReport {
         val eligible = mutableListOf<String>()
         val skipped = mutableListOf<Pair<String, String>>()
@@ -525,196 +534,260 @@ object AppKillerEngine {
 
         // 1. Enforce CORE blocklist in engine
         for (pkg in packagesToKill) {
-            if (AppCategories.isCore(pkg) || isLauncher(context, pkg) || pkg in protectedPackages ||
-                KeepSafe.reasonToKeep(context, pkg) != null) {
+            if (isProtected(pkg)) {
                 skipped.add(pkg to "Protected")
             } else {
                 eligible.add(pkg)
             }
         }
 
-        // 2. Verify accessibility service instance
+        // 2. Slice 12: try the Shizuku fast path first — it needs no
+        // accessibility service at all. Any bind failure means the Settings
+        // path, never a stall. The session is unbound in the finally below,
+        // on every exit path including cancellation.
         val service = serviceProvider()
-        if (service == null) {
-            for (pkg in eligible) {
-                skipped.add(pkg to "Accessibility service not running")
+        var shizukuSession: ShizukuForceStopper? = null
+        try {
+            // Nothing to close: binding Shizuku would be a pointless IPC.
+            if (shizuku != null && eligible.isNotEmpty()) {
+                try {
+                    if (shizuku.bind()) shizukuSession = shizuku
+                } catch (_: Exception) {
+                    shizukuSession = null
+                }
             }
+
+            // 3. Verify accessibility service instance — only required when
+            // the fast path is unavailable.
+            if (service == null && shizukuSession == null) {
+                for (pkg in eligible) {
+                    skipped.add(pkg to "Accessibility service not running")
+                }
+                return KillReport(
+                    totalTargeted = packagesToKill.size,
+                    killed = killed,
+                    skipped = skipped,
+                )
+            }
+
+            val total = eligible.size
+            for ((index, pkg) in eligible.withIndex()) {
+                if (!coroutineContext.isActive) {
+                    for (remIndex in index until eligible.size) {
+                        skipped.add(eligible[remIndex] to "Cancelled by user")
+                    }
+                    break
+                }
+
+                val label = appLabels[pkg] ?: pkg
+                onProgress(KillProgress(current = index + 1, total = total, currentPackage = pkg, currentLabel = label))
+
+                // Recheck live signals immediately before closing, not just at queue creation.
+                if (isProtected(pkg)) {
+                    skipped.add(pkg to "Protected")
+                    continue
+                }
+
+                // Pre-check: if already stopped, skip immediately WITHOUT opening Settings
+                if (isPackageStopped(context, pkg)) {
+                    markPackageKilled(context, pkg)
+                    skipped.add(pkg to "Already stopped")
+                    Log.d("Killer", "engine: $label already stopped")
+                    continue
+                }
+
+                // Slice 12: fast path — Shizuku force-stops the app with no
+                // Settings UI at all. The protection recheck above already ran,
+                // so the shell command can only ever name an eligible package.
+                val session = shizukuSession
+                if (session != null) {
+                    val fastOk = try {
+                        session.forceStop(pkg)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (fastOk) {
+                        // R3: the call succeeding is not proof — verify FLAG_STOPPED,
+                        // exactly like the Settings path does below.
+                        var confirmed = isPackageStopped(context, pkg)
+                        repeat(8) {
+                            if (!confirmed) {
+                                delay(100)
+                                confirmed = isPackageStopped(context, pkg)
+                            }
+                        }
+                        if (confirmed) {
+                            markPackageKilled(context, pkg)
+                            killed.add(pkg)
+                            Log.d("Killer", "engine: $label killed (shizuku)")
+                            continue
+                        }
+                        // The call succeeded but the app is not stopped (a system
+                        // app that auto-restarts): the Settings path would fail
+                        // the same verify, so skip without burning its timeouts.
+                        skipped.add(pkg to "Could not verify force stop")
+                        Log.d("Killer", "engine: $label could not verify force stop (shizuku)")
+                        continue
+                    }
+                    // The call itself failed (binder died, service gone): fall
+                    // through to the Settings path (R7).
+                }
+
+                // The Settings path needs the accessibility service; the fast
+                // path above already ran when it could.
+                if (service == null) {
+                    skipped.add(pkg to "Accessibility service not running")
+                    continue
+                }
+
+                val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", pkg, null)
+                }
+                val settingsPackage = context.packageManager.resolveActivity(
+                    details, PackageManager.ResolveInfoFlags.of(0L)
+                )?.activityInfo?.packageName
+                if (settingsPackage == null) {
+                    skipped.add(pkg to "Settings app not found")
+                    continue
+                }
+
+                // On Android 13+ (API 33+), allow 1 repeat-on-timeout (max 2 attempts) with 3500ms timeout each
+                val maxAttempts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 2 else 1
+                var attempt = 0
+                var forceStopFound = false
+                var forceStopClicked = false
+                var forceStopDisabled = false
+
+                while (attempt < maxAttempts && !forceStopFound && !forceStopDisabled) {
+                    attempt++
+                    if (!coroutineContext.isActive) break
+
+                    try {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", pkg, null)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        }
+                        startActivityAction(intent)
+                    } catch (e: Exception) {
+                        if (attempt >= maxAttempts) {
+                            skipped.add(pkg to "Failed to open settings: ${e.message ?: "Unknown error"}")
+                        }
+                        continue
+                    }
+
+                    val startTime = System.currentTimeMillis()
+                    while (System.currentTimeMillis() - startTime < 3500) {
+                        if (!coroutineContext.isActive) break
+                        delay(100)
+
+                        val root = service.rootInActiveWindow ?: continue
+                        // Require both the resolved Settings package and this app's title.
+                        // If an OEM hides the title, skip rather than stop the wrong app.
+                        if (root.packageName?.toString() != settingsPackage ||
+                            !containsAppLabel(root, label)) continue
+                        val forceStopNode = findForceStopNode(root)
+                        if (forceStopNode != null) {
+                            forceStopFound = true
+                            if (!isNodeAndAncestorsEnabled(forceStopNode)) {
+                                forceStopDisabled = true
+                                break
+                            }
+                            // Signals can change while Settings is opening.
+                            if (KeepSafe.reasonToKeep(context, pkg) != null ||
+                                isLauncher(context, pkg) || pkg in protectedPackages) {
+                                skipped.add(pkg to "Protected")
+                                forceStopFound = true
+                                break
+                            }
+                            val clicked = performClick(forceStopNode)
+                            if (clicked) {
+                                forceStopClicked = true
+                                break
+                            }
+                        }
+                    }
+                }
+
+                if (forceStopDisabled) {
+                    markPackageKilled(context, pkg)
+                    skipped.add(pkg to "Already stopped (Force Stop disabled)")
+                    continue
+                }
+
+                if (!forceStopFound) {
+                    skipped.add(pkg to "Force Stop button not found (timed out)")
+                    Log.d("Killer", "engine: $label Force Stop button not found (timed out)")
+                    continue
+                }
+
+                if (!forceStopClicked) {
+                    if (skipped.none { it.first == pkg }) skipped.add(pkg to "Force Stop could not be clicked")
+                    continue
+                }
+
+                if (forceStopClicked) {
+                    val dialogStart = System.currentTimeMillis()
+                    delay(150)
+                    while (System.currentTimeMillis() - dialogStart < 1500) {
+                        if (!coroutineContext.isActive) break
+                        val root = service.rootInActiveWindow ?: run {
+                            delay(100)
+                            null
+                        } ?: continue
+
+                        if (root.packageName?.toString() != settingsPackage) {
+                            delay(100)
+                            continue
+                        }
+                        if (KeepSafe.reasonToKeep(context, pkg) != null ||
+                            isLauncher(context, pkg) || pkg in protectedPackages) break
+                        val confirmBtn = if (hasCancelButton(root)) findConfirmationDialogButton(root) else null
+                        if (confirmBtn != null && isNodeAndAncestorsEnabled(confirmBtn)) {
+                            performClick(confirmBtn)
+                            delay(250)
+                            break
+                        }
+                        delay(100)
+                    }
+                    // A click alone is not evidence of a successful stop (e.g. an
+                    // unrecognized confirmation dialog). Count only FLAG_STOPPED.
+                    var confirmed = isPackageStopped(context, pkg)
+                    repeat(8) {
+                        if (!confirmed) {
+                            delay(100)
+                            confirmed = isPackageStopped(context, pkg)
+                        }
+                    }
+                    if (confirmed) {
+                        markPackageKilled(context, pkg)
+                        killed.add(pkg)
+                        Log.d("Killer", "engine: $label killed")
+                    } else {
+                        skipped.add(pkg to "Could not verify force stop")
+                        Log.d("Killer", "engine: $label could not verify force stop")
+                    }
+                    delay(150)
+                }
+            }
+
+            try {
+                val returnIntent = Intent(context, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+                startActivityAction(returnIntent)
+            } catch (_: Exception) {
+            }
+
             return KillReport(
                 totalTargeted = packagesToKill.size,
                 killed = killed,
                 skipped = skipped,
             )
-        }
-
-        val total = eligible.size
-        for ((index, pkg) in eligible.withIndex()) {
-            if (!coroutineContext.isActive) {
-                for (remIndex in index until eligible.size) {
-                    skipped.add(eligible[remIndex] to "Cancelled by user")
-                }
-                break
-            }
-
-            val label = appLabels[pkg] ?: pkg
-            onProgress(KillProgress(current = index + 1, total = total, currentPackage = pkg, currentLabel = label))
-
-            // Recheck live signals immediately before opening Settings, not just at queue creation.
-            if (isLauncher(context, pkg) || pkg in protectedPackages ||
-                KeepSafe.reasonToKeep(context, pkg) != null) {
-                skipped.add(pkg to "Protected")
-                continue
-            }
-
-            // Pre-check: if already stopped, skip immediately WITHOUT opening Settings
-            if (isPackageStopped(context, pkg)) {
-                markPackageKilled(context, pkg)
-                skipped.add(pkg to "Already stopped")
-                Log.d("Killer", "engine: $label already stopped")
-                continue
-            }
-
-            val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", pkg, null)
-            }
-            val settingsPackage = context.packageManager.resolveActivity(
-                details, PackageManager.ResolveInfoFlags.of(0L)
-            )?.activityInfo?.packageName
-            if (settingsPackage == null) {
-                skipped.add(pkg to "Settings app not found")
-                continue
-            }
-
-            // On Android 13+ (API 33+), allow 1 repeat-on-timeout (max 2 attempts) with 3500ms timeout each
-            val maxAttempts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 2 else 1
-            var attempt = 0
-            var forceStopFound = false
-            var forceStopClicked = false
-            var forceStopDisabled = false
-
-            while (attempt < maxAttempts && !forceStopFound && !forceStopDisabled) {
-                attempt++
-                if (!coroutineContext.isActive) break
-
-                try {
-                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.fromParts("package", pkg, null)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                    }
-                    startActivityAction(intent)
-                } catch (e: Exception) {
-                    if (attempt >= maxAttempts) {
-                        skipped.add(pkg to "Failed to open settings: ${e.message ?: "Unknown error"}")
-                    }
-                    continue
-                }
-
-                val startTime = System.currentTimeMillis()
-                while (System.currentTimeMillis() - startTime < 3500) {
-                    if (!coroutineContext.isActive) break
-                    delay(100)
-
-                    val root = service.rootInActiveWindow ?: continue
-                    // Require both the resolved Settings package and this app's title.
-                    // If an OEM hides the title, skip rather than stop the wrong app.
-                    if (root.packageName?.toString() != settingsPackage ||
-                        !containsAppLabel(root, label)) continue
-                    val forceStopNode = findForceStopNode(root)
-                    if (forceStopNode != null) {
-                        forceStopFound = true
-                        if (!isNodeAndAncestorsEnabled(forceStopNode)) {
-                            forceStopDisabled = true
-                            break
-                        }
-                        // Signals can change while Settings is opening.
-                        if (KeepSafe.reasonToKeep(context, pkg) != null ||
-                            isLauncher(context, pkg) || pkg in protectedPackages) {
-                            skipped.add(pkg to "Protected")
-                            forceStopFound = true
-                            break
-                        }
-                        val clicked = performClick(forceStopNode)
-                        if (clicked) {
-                            forceStopClicked = true
-                            break
-                        }
-                    }
-                }
-            }
-
-            if (forceStopDisabled) {
-                markPackageKilled(context, pkg)
-                skipped.add(pkg to "Already stopped (Force Stop disabled)")
-                continue
-            }
-
-            if (!forceStopFound) {
-                skipped.add(pkg to "Force Stop button not found (timed out)")
-                Log.d("Killer", "engine: $label Force Stop button not found (timed out)")
-                continue
-            }
-
-            if (!forceStopClicked) {
-                if (skipped.none { it.first == pkg }) skipped.add(pkg to "Force Stop could not be clicked")
-                continue
-            }
-
-            if (forceStopClicked) {
-                val dialogStart = System.currentTimeMillis()
-                delay(150)
-                while (System.currentTimeMillis() - dialogStart < 1500) {
-                    if (!coroutineContext.isActive) break
-                    val root = service.rootInActiveWindow ?: run {
-                        delay(100)
-                        null
-                    } ?: continue
-
-                    if (root.packageName?.toString() != settingsPackage) {
-                        delay(100)
-                        continue
-                    }
-                    if (KeepSafe.reasonToKeep(context, pkg) != null ||
-                        isLauncher(context, pkg) || pkg in protectedPackages) break
-                    val confirmBtn = if (hasCancelButton(root)) findConfirmationDialogButton(root) else null
-                    if (confirmBtn != null && isNodeAndAncestorsEnabled(confirmBtn)) {
-                        performClick(confirmBtn)
-                        delay(250)
-                        break
-                    }
-                    delay(100)
-                }
-                // A click alone is not evidence of a successful stop (e.g. an
-                // unrecognized confirmation dialog). Count only FLAG_STOPPED.
-                var confirmed = isPackageStopped(context, pkg)
-                repeat(8) {
-                    if (!confirmed) {
-                        delay(100)
-                        confirmed = isPackageStopped(context, pkg)
-                    }
-                }
-                if (confirmed) {
-                    markPackageKilled(context, pkg)
-                    killed.add(pkg)
-                    Log.d("Killer", "engine: $label killed")
-                } else {
-                    skipped.add(pkg to "Could not verify force stop")
-                    Log.d("Killer", "engine: $label could not verify force stop")
-                }
-                delay(150)
+        } finally {
+            try {
+                shizukuSession?.unbind()
+            } catch (_: Exception) {
             }
         }
-
-        try {
-            val returnIntent = Intent(context, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
-            startActivityAction(returnIntent)
-        } catch (_: Exception) {
-        }
-
-        return KillReport(
-            totalTargeted = packagesToKill.size,
-            killed = killed,
-            skipped = skipped,
-        )
     }
 }

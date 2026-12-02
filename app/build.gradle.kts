@@ -53,7 +53,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; aidl = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -76,6 +76,12 @@ dependencies {
     // needs its own lifecycle + saved-state owners (Slice 5 crash fix).
     implementation("androidx.lifecycle:lifecycle-runtime:2.8.2")
     implementation("androidx.savedstate:savedstate:1.2.1")
+    // Slice 12: Shizuku fast close. `newProcess` is deprecated (Shizuku-API
+    // 13.1.1); the fast path binds a UserService instead (see
+    // engine/ShizukuForceStop.kt). The provider publishes Shizuku's binder
+    // to this app (see AndroidManifest.xml).
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")

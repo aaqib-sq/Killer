@@ -73,7 +73,7 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
         AlertDialog(
             onDismissRequest = viewModel::dismissConfirmation,
             title = { Text("Force stop ${state.pendingTargets.size} apps?") },
-            text = { Text("Killer opens Settings for each selected app and presses Force stop. You can cancel the queue.") },
+            text = { Text("Killer force-stops the selected apps — fast with Shizuku, or through Settings otherwise. You can cancel the queue.") },
             confirmButton = { TextButton(onClick = viewModel::confirmClosing) { Text("Continue") } },
             dismissButton = { TextButton(onClick = viewModel::dismissConfirmation) { Text("Cancel") } },
         )
@@ -94,9 +94,11 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                         usageAccess = state.usageAccess,
                         accessibility = state.accessibility,
                         overlayPermission = state.overlayPermission,
+                        shizukuStatus = state.shizukuStatus,
                         onEnableUsage = viewModel::openUsageAccessSettings,
                         onEnableAccessibility = viewModel::openAccessibilitySettings,
                         onEnableOverlay = viewModel::openOverlayPermissionSettings,
+                        onEnableShizuku = viewModel::onEnableShizuku,
                         onContinue = viewModel::continueFromPermissions,
                     )
 

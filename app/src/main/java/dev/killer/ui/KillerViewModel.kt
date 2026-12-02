@@ -2,17 +2,25 @@ package dev.killer.ui
 
 import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.killer.engine.AppCategories
 import dev.killer.engine.AppInfo
 import dev.killer.engine.AppKillerAccessibilityService
 import dev.killer.engine.AppKillerEngine
-import dev.killer.engine.AppCategories
 import dev.killer.engine.KeepReason
 import dev.killer.engine.KeepSafe
+import dev.killer.engine.SHIZUKU_PACKAGE
+import dev.killer.engine.SHIZUKU_REQUEST_CODE
+import dev.killer.engine.ShizukuForceStopperImpl
+import dev.killer.engine.ShizukuStatus
+import dev.killer.engine.shizukuStatus
 import dev.killer.ui.overlay.ClosingOverlayController
 import dev.killer.ui.overlay.hasOverlayPermission
+import rikka.shizuku.Shizuku
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -52,6 +60,8 @@ data class KillerUiState(
     val accessibility: Boolean = false,
     /** Optional: only keeps the closing progress visible above Settings. Never gates closing. */
     val overlayPermission: Boolean = false,
+    /** Slice 12: Shizuku fast close. Optional, never gates closing or Continue. */
+    val shizukuStatus: ShizukuStatus = ShizukuStatus.NotRunning,
     val apps: List<HomeApp> = emptyList(),
     val otherApps: List<HomeApp> = emptyList(),
     val coreApps: List<HomeApp> = emptyList(),
@@ -121,11 +131,15 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
         // overlay permission never forces the Permissions screen: closing
         // works with or without it.
         val overlay = hasOverlayPermission(context)
+        // Slice 12: re-checked on every resume too, so the card follows the
+        // Shizuku app being started or granted while Killer is in the back.
+        val shizuku = shizukuStatus()
         _state.update {
             it.copy(
                 usageAccess = usage,
                 accessibility = a11y,
                 overlayPermission = overlay,
+                shizukuStatus = shizuku,
                 screen = if ((!usage || !a11y) && it.screen != Screen.Closing) Screen.Permissions else it.screen,
             )
         }
@@ -136,6 +150,63 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
     fun openAccessibilitySettings() = AppKillerEngine.openAccessibilitySettings(context)
 
     fun openOverlayPermissionSettings() = dev.killer.ui.overlay.openOverlayPermissionSettings(context)
+
+    /**
+     * Slice 12: the Shizuku card's Enable button routes by status. Ready
+     * does nothing (the card already shows Enabled); NeedsPermission asks
+     * Shizuku once; NotRunning opens the Shizuku app so the user can start
+     * it, or says so when it is not installed.
+     */
+    fun onEnableShizuku() {
+        when (_state.value.shizukuStatus) {
+            ShizukuStatus.Ready -> Unit
+            ShizukuStatus.NeedsPermission -> requestShizukuPermission()
+            ShizukuStatus.NotRunning -> openShizukuApp()
+        }
+    }
+
+    fun requestShizukuPermission() {
+        try {
+            if (Shizuku.isPreV11() || !Shizuku.pingBinder()) {
+                showToast("Shizuku isn't running — start it first.")
+                refreshPermissions()
+                return
+            }
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                refreshPermissions()
+                return
+            }
+            Shizuku.requestPermission(SHIZUKU_REQUEST_CODE)
+        } catch (_: Exception) {
+            refreshPermissions()
+        }
+    }
+
+    /** Called from MainActivity when Shizuku answers the permission request. */
+    fun onShizukuPermissionResult(granted: Boolean) {
+        refreshPermissions()
+        if (!granted) {
+            showToast("Shizuku permission denied — Killer will use the slower Settings way.")
+        }
+    }
+
+    fun openShizukuApp() {
+        val intent = try {
+            context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
+        } catch (_: Exception) {
+            null
+        }
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                context.startActivity(intent)
+            } catch (_: Exception) {
+                showToast("Couldn't open Shizuku.")
+            }
+        } else {
+            showToast("Shizuku isn't installed — install it first, then start it.")
+        }
+    }
 
     fun continueFromPermissions() {
         if (!_state.value.usageAccess || !_state.value.accessibility) return
@@ -310,6 +381,10 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                         packagesToKill = targets.map { it.packageName },
                         appLabels = labels,
                         protectedPackages = kept.map { it.packageName }.toSet(),
+                        // Slice 12: the fast path. The engine binds Shizuku
+                        // at the start of the run and falls back to Settings
+                        // whenever it is unavailable.
+                        shizuku = ShizukuForceStopperImpl(context),
                         onProgress = { p ->
                             val fraction = if (p.total == 0) 0f else (p.current - 1).toFloat() / p.total
                             Log.d("Killer", "progress: app ${p.current}/${p.total} ${p.currentLabel}")

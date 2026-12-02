@@ -83,6 +83,18 @@ object KillerIcons {
         "m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65",
     )
 
+    /**
+     * `Zap` — the optional "Close apps fast" (Shizuku) permission card.
+     * Slice 12 addition: same Lucide 2dp-stroke geometry as the other icons.
+     * The path is Lucide's Zap polygon (13 2, 3 14, 12 14, 11 22, 21 10,
+     * 12 10) written as path data; the last point returns to the first, so
+     * the bolt closes.
+     */
+    val Zap: ImageVector = lucide(
+        "Zap",
+        "M13 2 3 14 12 14 11 22 21 10 12 10 13 2",
+    )
+
     /** Drawn at any size with the caller's tint. Purely decorative — never the only cue. */
     @Composable
     fun Draw(vector: ImageVector, sizeDp: Int, tint: Color, modifier: Modifier = Modifier) {

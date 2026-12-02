@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.killer.engine.ShizukuStatus
 import dev.killer.ui.components.KillerHeader
 import dev.killer.ui.components.DepthHalo
 import dev.killer.ui.components.clickableNoRipple
@@ -42,16 +43,20 @@ import dev.killer.ui.theme.KillerType
  * The first two cards are the concept's, word for word
  * (killer-ui-concept.html, "Permissions screen"). Slice 3 adds the optional
  * third card ("Keep progress visible") so the closing progress can float
- * above Settings; it never gates Continue.
+ * above Settings; it never gates Continue. Slice 12 adds the optional
+ * fourth card ("Close apps fast") for the Shizuku fast path; it never gates
+ * Continue either.
  */
 @Composable
 fun PermissionsScreen(
     usageAccess: Boolean,
     accessibility: Boolean,
     overlayPermission: Boolean,
+    shizukuStatus: ShizukuStatus,
     onEnableUsage: () -> Unit,
     onEnableAccessibility: () -> Unit,
     onEnableOverlay: () -> Unit,
+    onEnableShizuku: () -> Unit,
     onContinue: () -> Unit,
 ) {
     // The overlay permission is optional: Continue only needs the first two.
@@ -76,7 +81,7 @@ fun PermissionsScreen(
         Spacer(Modifier.height(28.dp))
 
         Text(
-            text = "Three quick permissions. Then you're done.",
+            text = "Four quick permissions. Then you're done.",
             color = KillerColors.TextPrimary,
             fontSize = KillerType.HeadlineLarge,
             fontWeight = FontWeight.ExtraBold,
@@ -121,6 +126,16 @@ fun PermissionsScreen(
             body = "So the closing progress stays on screen while Settings opens each app. Optional — closing still works without it.",
             enabled = overlayPermission,
             onEnable = onEnableOverlay,
+        )
+
+        Spacer(Modifier.height(KillerDimens.BetweenCards))
+
+        PermissionCard(
+            icon = { KillerIcons.Draw(KillerIcons.Zap, 24, KillerColors.TextPrimary) },
+            title = "Close apps fast",
+            body = "With Shizuku, Killer closes apps in a blink — no Settings pages. Optional — closing still works without it.",
+            enabled = shizukuStatus == ShizukuStatus.Ready,
+            onEnable = onEnableShizuku,
         )
 
         Spacer(Modifier.height(20.dp))
