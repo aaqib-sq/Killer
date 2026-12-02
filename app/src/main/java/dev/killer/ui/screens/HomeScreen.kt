@@ -1,6 +1,6 @@
 package dev.killer.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.killer.engine.ShizukuStatus
 import dev.killer.ui.HomeApp
 import dev.killer.ui.AppTab
 import dev.killer.ui.components.DepthHalo
@@ -80,6 +82,11 @@ fun HomeScreen(
     onTab: (AppTab) -> Unit,
     onCloseOne: (HomeApp) -> Unit,
     onCloseAll: () -> Unit,
+    // Slice 13: the Shizuku fast-close card lives on Home too — the
+    // Permissions screen is first-run only, so existing users never see it
+    // there. Same state the Permissions card uses, refreshed on resume.
+    shizukuStatus: ShizukuStatus,
+    onEnableShizuku: () -> Unit,
 ) {
     // Slice 10: the depth canvas — true black + red halo behind the content.
     Box(modifier = Modifier.fillMaxSize().background(KillerColors.Background)) {
@@ -143,6 +150,12 @@ fun HomeScreen(
                 }
                 TextButton(onClick = onRefresh) { Text("Refresh") }
             }
+
+            // Slice 13: fast-close card, above the list on every tab. It
+            // never gates closing — it only turns the fast path on or off.
+            Spacer(Modifier.height(12.dp))
+            ShizukuHomeCard(status = shizukuStatus, onEnableShizuku = onEnableShizuku)
+            Spacer(Modifier.height(12.dp))
         }
 
         // The list settles gently: cards fade + slide out, never just vanish.
@@ -307,6 +320,95 @@ private fun AppIconTile(app: HomeApp) {
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Black,
             )
+        }
+    }
+}
+
+/**
+ * Slice 13 — the fast-close card on Home. Same three states as the
+ * Permissions screen card, same routing (`onEnableShizuku` asks once when
+ * permission is missing, opens the Shizuku app when it is not running).
+ * Compact single row so the list stays the hero: icon + words + one button.
+ * It never gates closing — Close All works with or without Shizuku.
+ */
+@Composable
+private fun ShizukuHomeCard(
+    status: ShizukuStatus,
+    onEnableShizuku: () -> Unit,
+) {
+    val ready = status == ShizukuStatus.Ready
+    val buttonBackground by animateColorAsState(
+        targetValue = if (ready) KillerColors.Mint else KillerColors.Accent,
+        animationSpec = tween(KillerMotion.STANDARD_MS),
+        label = "shizukuHomeButton",
+    )
+    val buttonTextColor by animateColorAsState(
+        targetValue = if (ready) KillerColors.Background else KillerColors.TextPrimary,
+        animationSpec = tween(KillerMotion.STANDARD_MS),
+        label = "shizukuHomeButtonText",
+    )
+    val (scaleModifier, interaction) = tapScale()
+
+    KillerCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(KillerDimens.IconRadius))
+                    .background(KillerColors.Surface2),
+                contentAlignment = Alignment.Center,
+            ) {
+                KillerIcons.Draw(KillerIcons.Zap, 24, KillerColors.TextPrimary)
+            }
+
+            Spacer(Modifier.size(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Close apps fast",
+                    color = KillerColors.TextPrimary,
+                    fontSize = KillerType.CardTitle,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = when (status) {
+                        ShizukuStatus.Ready -> "Shizuku is on — closing is instant."
+                        ShizukuStatus.NeedsPermission -> "Tap Enable — Shizuku asks once, then closing is instant."
+                        ShizukuStatus.NotRunning -> "Start Shizuku first, then tap Enable here."
+                    },
+                    color = KillerColors.TextSecondary,
+                    fontSize = KillerType.BodySmall,
+                    lineHeight = 20.sp,
+                )
+            }
+
+            Spacer(Modifier.size(12.dp))
+
+            Box(
+                modifier = Modifier
+                    .height(KillerDimens.MinTapTarget)
+                    .then(scaleModifier)
+                    .clip(RoundedCornerShape(KillerDimens.CardInnerRadius))
+                    .background(buttonBackground)
+                    .clickableNoRipple(enabled = !ready, interaction = interaction, onClick = onEnableShizuku)
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = when (status) {
+                        ShizukuStatus.Ready -> "On ✓"
+                        ShizukuStatus.NeedsPermission -> "Enable"
+                        ShizukuStatus.NotRunning -> "Open Shizuku"
+                    },
+                    color = buttonTextColor,
+                    fontSize = KillerType.Button,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }

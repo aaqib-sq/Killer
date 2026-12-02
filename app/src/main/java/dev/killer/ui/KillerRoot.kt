@@ -124,6 +124,10 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                         onTab = viewModel::setTab,
                         onCloseOne = viewModel::closeOne,
                         onCloseAll = viewModel::closeAll,
+                        // Slice 13: the fast-close card needs the same state
+                        // the Permissions screen already shows.
+                        shizukuStatus = state.shizukuStatus,
+                        onEnableShizuku = viewModel::onEnableShizuku,
                     )
 
                     Screen.Closing -> ClosingScreen(
