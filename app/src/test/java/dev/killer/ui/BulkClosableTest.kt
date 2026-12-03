@@ -6,23 +6,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Slice 14 (R16, F3) — bulk close (Close All / Close selected) can only
- * ever hold bulk-closable apps. A system app closes one by one with its X;
- * a kept app never closes. The Close All button count and its queue are the
- * same `closable` list, so they cannot disagree.
+ * Slice 17 — rollback to pre-Slice-14: bulk close (Close All / Close
+ * selected) holds EVERY non-core app. System apps are bulk-closable again
+ * (Slice 14's R16 exclusion is reverted); only a core-kept app never
+ * closes. The Close All button count and its queue are the same `closable`
+ * list, so they cannot disagree.
  */
 class BulkClosableTest {
 
     private fun row(
         pkg: String,
         isKept: Boolean = false,
-        isSystem: Boolean = false,
     ) = HomeApp(
         packageName = pkg,
         label = pkg,
         runningMinutes = 0,
-        keepReason = if (isKept) dev.killer.engine.KeepReason.UserProtected else null,
-        isSystem = isSystem,
+        keepReason = if (isKept) dev.killer.engine.KeepReason.KillerItself else null,
     )
 
     @Test
@@ -31,30 +30,28 @@ class BulkClosableTest {
     }
 
     @Test
-    fun systemAppIsNeverBulkClosable() {
-        assertFalse(bulkClosable(row("com.google.android.gms", isSystem = true)))
-        assertFalse(bulkClosable(row("com.google.android.apps.maps", isSystem = true)))
+    fun systemAppIsBulkClosableAgain() {
+        assertTrue(bulkClosable(row("com.google.android.gms")))
+        assertTrue(bulkClosable(row("com.google.android.apps.maps")))
+        assertTrue(bulkClosable(row("com.samsung.android.calendar")))
     }
 
     @Test
-    fun keptAppIsNeverBulkClosable() {
+    fun keptCoreAppIsNeverBulkClosable() {
+        assertFalse(bulkClosable(row("com.android.systemui", isKept = true)))
         assertFalse(bulkClosable(row("com.instagram.android", isKept = true)))
-    }
-
-    @Test
-    fun systemAndKeptIsNeverBulkClosable() {
-        assertFalse(bulkClosable(row("com.google.android.gms", isKept = true, isSystem = true)))
     }
 
     @Test
     fun closableListIsExactlyTheBulkQueue() {
         val apps = listOf(
             row("com.instagram.android"),
-            row("com.google.android.gms", isSystem = true),
-            row("com.whatsapp", isKept = true),
+            row("com.google.android.gms"),
+            row("com.whatsapp"),
+            row("com.android.systemui", isKept = true),
         )
         assertEquals(
-            listOf("com.instagram.android"),
+            listOf("com.instagram.android", "com.google.android.gms", "com.whatsapp"),
             apps.filter(::bulkClosable).map { it.packageName },
         )
     }

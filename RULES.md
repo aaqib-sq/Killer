@@ -51,9 +51,6 @@ Koi bhi naya rasta banane se pehle, kam se kam 5 tarike likho jinse ye fail ho s
 ## R11 — Naya enable-card Home par bhi lazmi (Slice 13)
 Permissions screen sirf pehli-baari setup par dikhta hai — jiska setup ho chuka hai use wo screen kabhi nahi dikhti. **Har naya enable-card Home screen par bhi hona lazmi hai**, warna feature maujood hokar bhi band hai (Slice 12 ka Shizuku card isi liye Aaqib ko dikha hi nahi). Home wala card Permissions wale card ke teenon states (NotRunning / NeedsPermission / Ready) bilkul waise hi dikhayega, aur kabhi closing ko gate nahi karega.
 
-## R12 — User Keep Safe list (Slice 14)
-Har row par taala dabao to woh app protected ho jaye; choice PERSISTED (SharedPreferences, reboot ke baad bhi rahe). Pehli baar alarm clock (`com.sec.android.app.clockalarm`, fallback `com.google.android.deskclock` / `com.android.deskclock`) + phone app (`com.samsung.android.dialer`) pehle se protected. Protected app kabhi band nahi hoti — dono paths par, Close All mein bhi nahi, single-X par bhi nahi. Core blocklist (R1) jaisi hai waisi rahe. F1: list load hone se pehle Close All kabhi na chale — saare checks SharedPreferences se synchronous padhte hain, aur seeding ViewModel ke init mein pehli list se pehle hoti hai.
-
 ## R13 — Done honesty (Slice 14)
 Done screen sirf verified states gin-ti hai. All closed → mint "Done."; partial → amber "Closed X of Y"; none → "Couldn't close them". "Already stopped" = already closed (not "not closed"). "1 apps" kabhi nahi — "1 app". F2: "Already stopped" ko closed ginne se counts double na hon — ek skip ek hi jagah gina jaye.
 
@@ -63,14 +60,16 @@ Done screen sirf verified states gin-ti hai. All closed → mint "Done."; partia
 ## R15 — List layout (Slice 14)
 Header content (title, subtitle, search, Select all, Shizuku card) scrolling list ke ANDAR; sirf tabs pinned (stickyHeader); `imePadding()`; 5+ rows dikhne chahiye; search results keyboard ke upar dikhne chahiye. F4: tabs / Shizuku card scroll mein kho na jayein — tabs stickyHeader se pinned rahenge.
 
-## R16 — System apps out of Close All (Slice 14)
-Bulk close (Close All / Close selected) mein `isSystem` apps skip karo; single-X se band karna pehle jaisa rahe. Close All button ka count hamesha asal queue se mile (F3: button count aur queue ek hi `closable` list se bante hain). Verify-fail ki wajah "failed" / "Could not verify force stop" ki jagah "Restarted itself" likho — SIRF jab stop asal mein attempt hua ho (shell call safal, ya Settings confirm click hua ho); F5: bina attempt ke "Restarted itself" kabhi mat likho.
+## R16 — "Restarted itself" wording (Slice 14, kept in Slice 17)
+Verify-fail ki wajah "failed" / "Could not verify force stop" ki jagah "Restarted itself" likho — SIRF jab stop asal mein attempt hua ho (shell call safal, ya Settings confirm click hua ho); F5: bina attempt ke "Restarted itself" kabhi mat likho.
+
+(Slice 17: is rule ka pehla hissa — bulk close mein `isSystem` apps skip karo — REVERTED hai. Bulk close ab wapas pre-Slice-14 jaisa hai: har non-core app bulk-closable hai.)
 
 ## R17 — Select-all row hamesha dikhe (Slice 16, superseded Slice 15)
 Select-all/Deselect-all + Refresh row tabs ke saath `stickyHeader` mein pinned rahegi — kabhi scroll mein kho nahi jayegi. Slice 14 (R15) mein use scrolling list ke andar dalna galti thi: user ko "Select All kaam nahi kar raha" laga. Pinned row ek line ki patli rahegi taaki 5+ rows dikhte rahen.
 
-## R18 — Taala: khula vs band, kabhi ek hi glyph do rangon mein nahi (Slice 16)
-Unprotected row par KHULA taala (open shackle) dikhega — band taala grey rang mein kabhi nahi, kyunki user ko har row "pehle se locked" lagi thi. Protected row par band taala hara + "Kept safe" subtitle, pehle jaisa; dobara dabao to unlock (toast "Removed from Keep Safe"). "Select all • N" mein ginti hamesha woh hogi jo asal mein tick hogi (bulk-closable apps) — naam kabhi jhooth nahi bolega.
-
 ## R19 — 6-jaancha UI dhancha (Slice 16, Claude ka framework)
 Har screen har badlav ke baad in 6 se jaanchi jayegi: **Sach** (shabd wahi jo app karta hai) / **Padhna** (size, contrast, kuch kata to nahi) / **Tap** (≥56dp, alag-alag, label wahi jo hota hai) / **Fit** (keyboard, sabse bada font, chhoti screen) / **Look** (gol kone, laal/mint, bade button, sirf dark) / **Shabd** (gair-technical aadmi samjhe). Har situation par: Permissions (pehli baar / aadhi / poori), Home (3 tabs, loading, khali, search + keyboard), Shizuku card (3 states), Closing (tez/dheema, Done ke 3 haal), dialogs + toast, sabse bada font.
+
+## Slice 17 — User Keep Safe REMOVED (2026-12-03, his device verdict)
+User Keep Safe (lock) POORA hata diya — taala uske raste mein aa raha tha aur Select All sirf 11 apps tick karta tha. Bulk close = saare non-core apps; woh kisi app ko khud uncheck karke bachata hai. User lock kabhi dobara mat lagana — sirf uske saaf hukm par. (R12 aur R18 hata diye; R16 ka system-skip hissa revert.)
