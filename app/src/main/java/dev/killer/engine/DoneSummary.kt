@@ -26,11 +26,14 @@ data class DoneSummary(
     val state: DoneState get() = doneStateOf(closed, total)
 
     /** All closed → mint "Done."; partial → amber "Closed X of Y"; none → "Couldn't close them". */
-    fun title(): String = when (state) {
-        DoneState.All -> "Done."
-        DoneState.Partial -> "Closed $closed of $total"
-        DoneState.None -> "Couldn't close them"
-    }
+    fun title(): String = doneTitleOf(closed, total)
+}
+
+/** The Done title from counts alone — the one wording, shared by the summary and the Done screen. */
+fun doneTitleOf(closed: Int, total: Int): String = when (doneStateOf(closed, total)) {
+    DoneState.All -> "Done."
+    DoneState.Partial -> "Closed $closed of $total"
+    DoneState.None -> "Couldn't close them"
 }
 
 /** State from counts alone, for the Done screen (which only knows closed/total). */
@@ -44,11 +47,7 @@ fun summarizeKillReport(report: KillReport): DoneSummary {
     val alreadyStopped = report.skipped.count {
         it.second == "Already stopped" || it.second == "Already stopped (Force Stop disabled)"
     }
-    val skipped = report.skipped.count {
-        it.second != "Protected" &&
-            it.second != "Already stopped" &&
-            it.second != "Already stopped (Force Stop disabled)"
-    }
+    val skipped = report.skipped.count { isFailureReason(it.second) }
     return DoneSummary(
         closed = report.killed.size + alreadyStopped,
         alreadyStopped = alreadyStopped,

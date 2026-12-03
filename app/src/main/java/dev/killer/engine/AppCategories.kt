@@ -1,12 +1,5 @@
 package dev.killer.engine
 
-enum class AppCategory {
-    // Critical system packages that can NEVER be stopped under any circumstances.
-    CORE,
-    // Unknown or non-core apps (default excluded, user must explicitly check).
-    UNKNOWN,
-}
-
 object AppCategories {
 
     // Hardcoded blocklist of core system packages.
@@ -87,44 +80,21 @@ object AppCategories {
         )
     }
 
-    fun isRunning(app: AppDiagnosticInfo): Boolean {
-        return isRunning(
-            packageName = app.packageName,
-            isStopped = app.isStopped,
-            isActive = app.isActive,
-        )
-    }
-
-    fun isKillableRunning(app: AppInfo): Boolean = isRunning(app)
-
-    fun isKillableRunning(app: AppDiagnosticInfo): Boolean = isRunning(app)
-
-    fun isKillableRunning(packageName: String, isRunning: Boolean): Boolean {
-        return isRunning(packageName = packageName, isStopped = false, isActive = isRunning)
-    }
-
     fun isKillableRunning(packageName: String, isSystem: Boolean, isRunning: Boolean): Boolean {
         return isRunning(packageName = packageName, isStopped = false, isActive = isRunning)
     }
 
-    fun isKillableRunning(
-        packageName: String,
-        isSystem: Boolean,
-        isStopped: Boolean,
-        isActive: Boolean,
-    ): Boolean = isRunning(packageName = packageName, isStopped = isStopped, isActive = isActive)
-
     /**
-     * Determines if an app belongs to the Other tab (v7 predicate):
+     * Determines if an app belongs to the System apps tab (v7 predicate):
      * ALL of:
      * 1. NOT core
      * 2. isSystem
      * 3. NOT Running (per the Running predicate)
      * 4. NOT stopped (ApplicationInfo FLAG_STOPPED clear)
      *
-     * Stopped apps must appear in NEITHER Running NOR Other (except Core tab if core).
+     * Stopped apps must appear in NEITHER Running NOR System apps (except Protected tab if core).
      */
-    fun belongsToOtherTab(
+    fun belongsToSystemTab(
         packageName: String,
         isSystem: Boolean,
         isStopped: Boolean,
@@ -138,12 +108,12 @@ object AppCategories {
         return true
     }
 
-    fun belongsToOtherTab(
+    fun belongsToSystemTab(
         packageName: String,
         isSystem: Boolean,
         isRunning: Boolean,
     ): Boolean {
-        return belongsToOtherTab(
+        return belongsToSystemTab(
             packageName = packageName,
             isSystem = isSystem,
             isStopped = false,
@@ -151,8 +121,8 @@ object AppCategories {
         )
     }
 
-    fun belongsToOtherTab(app: AppInfo): Boolean {
-        return belongsToOtherTab(
+    fun belongsToSystemTab(app: AppInfo): Boolean {
+        return belongsToSystemTab(
             packageName = app.packageName,
             isSystem = app.isSystem,
             isStopped = app.isStopped,
@@ -164,7 +134,7 @@ object AppCategories {
         val pkg = packageName.trim()
         if (pkg.isEmpty()) return true
         if (pkg == "dev.killer") return true
-                if (pkg == "android") return true
+        if (pkg == "android") return true
         if (CORE_PACKAGES.contains(pkg)) return true
 
         // Protection for OEM variants of critical components
@@ -175,12 +145,4 @@ object AppCategories {
     }
 
     fun isKillable(packageName: String): Boolean = !isCore(packageName)
-
-    fun categoryFor(packageName: String): AppCategory {
-        val pkg = packageName.trim()
-        return when {
-            isCore(pkg) -> AppCategory.CORE
-            else -> AppCategory.UNKNOWN
-        }
-    }
 }

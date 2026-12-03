@@ -8,12 +8,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -33,6 +34,7 @@ import dev.killer.ui.screens.ClosingScreen
 import dev.killer.ui.screens.HomeScreen
 import dev.killer.ui.screens.PermissionsScreen
 import dev.killer.engine.pluralize
+import dev.killer.engine.shouldShowCostLine
 import dev.killer.ui.theme.KillerColors
 import dev.killer.ui.theme.KillerMotion
 import dev.killer.ui.theme.KillerType
@@ -126,14 +128,14 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                         apps = state.visibleApps.filter { it.label.contains(state.query, true) || it.packageName.contains(state.query, true) },
                         query = state.query,
                         onQuery = viewModel::setQuery,
-                        selectedRunning = state.selectedRunning,
-                        onToggleRunning = viewModel::toggleRunning,
-                        onSelectRunning = viewModel::selectRunning,
-                        onClearRunning = viewModel::clearRunning,
-                        onCloseSelectedRunning = viewModel::closeSelectedRunning,
+                        selectedRecent = state.selectedRecent,
+                        onToggleRecent = viewModel::toggleRecent,
+                        onSelectRecent = viewModel::selectRecent,
+                        onClearRecent = viewModel::clearRecent,
+                        onCloseSelectedRecent = viewModel::closeSelectedRecent,
                         onRefresh = viewModel::refreshApps,
                         refreshing = state.refreshing,
-                        runningCount = state.apps.size,
+                        recentCount = state.apps.size,
                         closableCount = state.closable.size,
                         loading = state.loading,
                         tab = state.tab,
@@ -145,7 +147,8 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                         shizukuStatus = state.shizukuStatus,
                         onEnableShizuku = viewModel::onEnableShizuku,
                         // Slice 16 (L): the cost line shows once, until the first run.
-                        showCostLine = !state.costLineSeen,
+                        // Slice 20: the helper says it — the call site no longer inlines the check.
+                        showCostLine = shouldShowCostLine(state.costLineSeen),
                     )
 
                     Screen.Closing -> ClosingScreen(
@@ -174,7 +177,7 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                     .align(Alignment.BottomCenter)
                     // Slice 16 (C, J): clear of the Close button — it never overlaps it.
                     .padding(bottom = 104.dp)
-                    .background(KillerColors.Surface2, shape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50))
+                    .background(KillerColors.Surface2, shape = RoundedCornerShape(percent = 50))
                     .padding(horizontal = 20.dp, vertical = 12.dp),
             ) {
                 Text(
@@ -182,7 +185,7 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                     text = if (state.toastSuccess) "✓ $message" else message,
                     color = KillerColors.TextPrimary,
                     fontSize = 15.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }

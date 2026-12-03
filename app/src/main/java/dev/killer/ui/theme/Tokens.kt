@@ -32,8 +32,6 @@ object KillerColors {
     val ButtonFill = Color(0xFFDC1F2E)
     /** Slice 10: the top ambient glow — a #5A0E18 halo at 80%, fading to transparent by 45% height. */
     val Halo = Color(0xFF5A0E18)
-    /** Slice 10: the layered cards' inner top highlight — white at 8%. */
-    val CardHighlight = Color(0x14FFFFFF)
     /** Slice 10: the glass pills — frosted white at 10% with a 15% border. */
     val Glass = Color(0x1AFFFFFF)
     val GlassBorder = Color(0x26FFFFFF)
@@ -53,7 +51,6 @@ object KillerType {
     val Button = 17.sp
     val Body = 16.sp
     val BodySmall = 15.sp
-    val Caption = 14.sp
     val Pill = 13.sp
     val PillSmall = 12.sp
 
@@ -81,7 +78,4 @@ object KillerDimens {
 object KillerMotion {
     const val STANDARD_MS = 300
     const val TapScale = 0.98f
-
-    /** The ring covers one app in ≈600ms; the queue animation is driven per app. */
-    const val MS_PER_APP = 600L
 }

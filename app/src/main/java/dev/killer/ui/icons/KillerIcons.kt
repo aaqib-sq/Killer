@@ -41,7 +41,7 @@ private fun lucide(
 }.build()
 
 object KillerIcons {
-    /** `Eye` — "See what's running". */
+    /** `Eye` — "See recently used apps". */
     val Eye: ImageVector = lucide(
         "Eye",
         "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",
