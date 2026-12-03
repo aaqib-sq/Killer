@@ -65,3 +65,6 @@ Header content (title, subtitle, search, Select all, Shizuku card) scrolling lis
 
 ## R16 — System apps out of Close All (Slice 14)
 Bulk close (Close All / Close selected) mein `isSystem` apps skip karo; single-X se band karna pehle jaisa rahe. Close All button ka count hamesha asal queue se mile (F3: button count aur queue ek hi `closable` list se bante hain). Verify-fail ki wajah "failed" / "Could not verify force stop" ki jagah "Restarted itself" likho — SIRF jab stop asal mein attempt hua ho (shell call safal, ya Settings confirm click hua ho); F5: bina attempt ke "Restarted itself" kabhi mat likho.
+
+## R17 — Select-all row stays pinned with the tabs (Slice 15)
+R15 ko sudhaaro: Select-all/Deselect-all + Refresh row **stickyHeader ke andar, tabs ke saath pinned** rehti hai — kabhi scroll away nahi hoti. Slice 14 ne use scrolling list ke andar daal diya tha (R15 ka "header content ANDAR" galat jagah lag gaya) — row scroll hokar gayab ho gayi aur user ne use "Select All kaam nahi kar raha" samjha, jabki button toota hi nahi tha. Pinned area slim rakho (ek row) taaki 5+ list rows ab bhi fit hon. Search box aur Shizuku card scrolling mein rehte hain (R15) — sirf Select-all row pinned hai.
