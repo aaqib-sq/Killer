@@ -67,6 +67,8 @@ import dev.killer.ui.theme.KillerType
  * bulk close never touches system apps — the System apps tab has no
  * selection and no Close button; a system app closes one by one with its X.
  * The lock on a row toggles that app's Keep Safe protection (R12).
+ * Slice 15 (R17): the Select-all + Refresh row is pinned with the tabs too
+ * — Slice 14 left it in the scrolling list and it scrolled off-screen.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -99,9 +101,9 @@ fun HomeScreen(
         DepthHalo()
         Column(modifier = Modifier.fillMaxSize()) {
 
-        // Slice 14 (R15): the header scrolls with the list — only the tabs
-        // stay pinned. The sticky Close button below is the one thing that
-        // never scrolls away.
+        // Slice 14 (R15) + Slice 15 (R17): the header scrolls with the list
+        // — only the tabs and the Select-all row stay pinned. The sticky
+        // Close button below is the one thing that never scrolls away.
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
             contentPadding = PaddingValues(horizontal = KillerDimens.PagePadding),
@@ -145,9 +147,11 @@ fun HomeScreen(
                 }
             }
 
-            // Slice 14 (R15, F4): the tabs are the ONLY pinned header — the
-            // search, the select row and the Shizuku card scroll away so the
-            // list gets the screen.
+            // Slice 14 (R15, F4) + Slice 15 (R17): the tabs AND the Select-all
+            // row are pinned — the search and the Shizuku card scroll away so
+            // the list gets the screen. Slice 14 put the select row in the
+            // scrolling list and it scrolled off-screen; the user read it as
+            // broken. Keep this pinned area slim (one row) so 5+ rows fit.
             stickyHeader {
                 Box(
                     modifier = Modifier
@@ -155,18 +159,32 @@ fun HomeScreen(
                         .background(KillerColors.Background)
                         .padding(vertical = 4.dp),
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppTab.entries.forEach { option ->
-                            val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                            Text(
-                                text = option.label,
-                                color = if (tab == option) KillerColors.TextPrimary else KillerColors.TextSecondary,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                                    .background(if (tab == option) KillerColors.Accent else KillerColors.Surface2)
-                                    .clickableNoRipple(true, interaction) { onTab(option) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                            )
+                    Column {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppTab.entries.forEach { option ->
+                                val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                Text(
+                                    text = option.label,
+                                    color = if (tab == option) KillerColors.TextPrimary else KillerColors.TextSecondary,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                                        .background(if (tab == option) KillerColors.Accent else KillerColors.Surface2)
+                                        .clickableNoRipple(true, interaction) { onTab(option) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                        // Slice 15 (R17): one toggle button, pinned with the
+                        // tabs — it selects all, and the same button deselects
+                        // all. Running tab only — the System apps tab has no
+                        // bulk close, so there is nothing to select.
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (tab == AppTab.Running) {
+                                TextButton(onClick = if (selectedRunning.isNotEmpty()) onClearRunning else onSelectRunning) {
+                                    Text(if (selectedRunning.isNotEmpty()) "Deselect all" else "Select all")
+                                }
+                            }
+                            TextButton(onClick = onRefresh) { Text("Refresh") }
                         }
                     }
                 }
@@ -175,20 +193,6 @@ fun HomeScreen(
             item {
                 OutlinedTextField(value = query, onValueChange = onQuery, singleLine = true,
                     label = { Text("Search apps or packages") }, modifier = Modifier.fillMaxWidth())
-            }
-
-            // One toggle button above the list: it selects all, and the same
-            // button deselects all. Running tab only — the System apps tab
-            // has no bulk close, so there is nothing to select.
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (tab == AppTab.Running) {
-                        TextButton(onClick = if (selectedRunning.isNotEmpty()) onClearRunning else onSelectRunning) {
-                            Text(if (selectedRunning.isNotEmpty()) "Deselect all" else "Select all")
-                        }
-                    }
-                    TextButton(onClick = onRefresh) { Text("Refresh") }
-                }
             }
 
             // Slice 13: fast-close card, above the list on every tab. It
