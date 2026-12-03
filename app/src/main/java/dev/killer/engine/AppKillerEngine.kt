@@ -498,6 +498,60 @@ object AppKillerEngine {
         return false
     }
 
+    /** Result of checking a Settings page against the expected app label. */
+    data class PageCheck(val matches: Boolean, val shownTitle: String?)
+
+    /** Chrome strings that are never the app title on an App info page. */
+    private val PAGE_TITLE_EXCLUSIONS = setOf(
+        "app info", "force stop", "uninstall", "disable", "enable", "permissions",
+        "storage", "notifications", "open", "ok", "cancel", "settings", "version",
+        "app settings", "mobile data", "battery", "memory", "storage & cache",
+        "app details", "about", "force stop now",
+    )
+
+    /**
+     * Slice 16 (§5.2) — the title Settings is actually showing, for the
+     * "Settings showed 'X' instead of 'Y'" detail. First plausible text on
+     * the page: short, not chrome, not a button label. Null when nothing
+     * readable is on the page.
+     */
+    fun settingsShownTitle(root: AccessibilityNodeInfo): String? {
+        val stack = ArrayDeque<AccessibilityNodeInfo>()
+        stack.add(root)
+        while (stack.isNotEmpty()) {
+            val node = stack.removeFirst()
+            val text = node.text?.toString()?.trim().orEmpty()
+            if (text.length in 2..60 && normalizeTitle(text) !in PAGE_TITLE_EXCLUSIONS) {
+                return text
+            }
+            for (i in 0 until node.childCount) node.getChild(i)?.let { stack.add(it) }
+        }
+        return null
+    }
+
+    /**
+     * Slice 16 (§5.2) — the label guard, loosened WITHOUT being dropped.
+     * Exact match first, as before. Otherwise the shown title may match
+     * loosely (a shared 4+ letter word, e.g. "Photos" in "Photos &
+     * videos") — but NEVER when the shown title exactly matches some OTHER
+     * queued app: that is a stale page for another app, and proceeding
+     * would stop the wrong app. The guard (Settings package + title
+     * evidence) always stays.
+     */
+    fun checkSettingsPage(
+        root: AccessibilityNodeInfo,
+        label: String,
+        otherLabels: Set<String> = emptySet(),
+    ): PageCheck {
+        if (containsAppLabel(root, label)) return PageCheck(true, label)
+        val shown = settingsShownTitle(root) ?: return PageCheck(false, null)
+        if (!titlesMatchLoose(label, shown)) return PageCheck(false, shown)
+        if (otherLabels.any { normalizeTitle(it) == normalizeTitle(shown) }) {
+            return PageCheck(false, shown)
+        }
+        return PageCheck(true, shown)
+    }
+
     /** Null means the package manager failed; callers must fail closed. */
     fun launcherPackages(context: Context): Set<String>? = try {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -671,6 +725,10 @@ object AppKillerEngine {
                 // Slice 14 (F5): only a confirmation click that actually
                 // happened counts as an attempted stop.
                 var confirmClicked = false
+                // Slice 16 (§5.2): the title Settings actually showed, for
+                // the "Settings showed 'X' instead of 'Y'" detail.
+                var shownTitle: String? = null
+                val otherLabels = appLabels.values.filter { it != label }.toSet()
 
                 while (attempt < maxAttempts && !forceStopFound && !forceStopDisabled) {
                     attempt++
@@ -695,10 +753,15 @@ object AppKillerEngine {
                         delay(100)
 
                         val root = service.rootInActiveWindow ?: continue
-                        // Require both the resolved Settings package and this app's title.
-                        // If an OEM hides the title, skip rather than stop the wrong app.
-                        if (root.packageName?.toString() != settingsPackage ||
-                            !containsAppLabel(root, label)) continue
+                        // Require the resolved Settings package AND title
+                        // evidence for this app. If an OEM hides the title,
+                        // skip rather than stop the wrong app.
+                        if (root.packageName?.toString() != settingsPackage) continue
+                        val check = checkSettingsPage(root, label, otherLabels)
+                        if (!check.matches) {
+                            check.shownTitle?.let { shownTitle = it }
+                            continue
+                        }
                         val forceStopNode = findForceStopNode(root)
                         if (forceStopNode != null) {
                             forceStopFound = true
@@ -729,7 +792,11 @@ object AppKillerEngine {
                 }
 
                 if (!forceStopFound) {
-                    skipped.add(pkg to "Force Stop button not found (timed out)")
+                    // Slice 16 (§5.2): say what Settings actually showed, so
+                    // the real mismatch is visible instead of a bare timeout.
+                    val reason = shownTitle?.let { "Settings showed '$it' instead of '$label'" }
+                        ?: "Force Stop button not found (timed out)"
+                    skipped.add(pkg to reason)
                     Log.d("Killer", "engine: $label Force Stop button not found (timed out)")
                     continue
                 }

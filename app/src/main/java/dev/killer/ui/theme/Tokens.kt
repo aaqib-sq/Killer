@@ -19,10 +19,17 @@ object KillerColors {
 
     val TextPrimary = Color(0xFFFFFFFF)
     val TextSecondary = Color(0xFFA8A8AD)
-    val TextMuted = Color(0xFF6B6B70)
+    /** Slice 16 (J): muted/disabled text #8A8A8F (~4.8–6:1) — the old #6B6B70 was ~3.1–4:1. */
+    val TextMuted = Color(0xFF8A8A8F)
 
     /** Slice 10: the depth design's red (#FF2D3A) replaces the first concept's coral (#FF5A5A). Renamed Accent so the name stays honest. Orange (#FF6A00, a small secondary in the design) is deliberately NOT used — one accent only. */
     val Accent = Color(0xFFFF2D3A)
+    /**
+     * Slice 16 (J): the fill under white button text — #DC1F2E (~4.9:1).
+     * Accent (#FF2D3A) stays the brand red everywhere else (tabs, ring,
+     * seek line); only text-bearing button fills use this deeper red.
+     */
+    val ButtonFill = Color(0xFFDC1F2E)
     /** Slice 10: the top ambient glow — a #5A0E18 halo at 80%, fading to transparent by 45% height. */
     val Halo = Color(0xFF5A0E18)
     /** Slice 10: the layered cards' inner top highlight — white at 8%. */

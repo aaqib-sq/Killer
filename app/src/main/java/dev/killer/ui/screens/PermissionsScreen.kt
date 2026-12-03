@@ -76,12 +76,14 @@ fun PermissionsScreen(
                 .padding(horizontal = KillerDimens.PagePadding),
         ) {
         Spacer(Modifier.height(12.dp))
-        KillerHeader(trailingPill = "Setup • 1 of 1")
+        // Slice 16 (K): one setup step — "Setup • 1 of 1" said nothing.
+        KillerHeader(trailingPill = "Setup")
 
         Spacer(Modifier.height(28.dp))
 
         Text(
-            text = "Four quick permissions. Then you're done.",
+            // Slice 16 (K): only two are required — the other two are optional.
+            text = "Two needed, two optional. Then you're done.",
             color = KillerColors.TextPrimary,
             fontSize = KillerType.HeadlineLarge,
             fontWeight = FontWeight.ExtraBold,
@@ -103,8 +105,9 @@ fun PermissionsScreen(
 
         PermissionCard(
             icon = { KillerIcons.Draw(KillerIcons.Eye, 24, KillerColors.TextPrimary) },
-            title = "See what's running",
-            body = "So Killer can list the apps that are open right now. We never read what's inside them.",
+            // Slice 16 (O): "running" is not true — the list is recently used apps.
+            title = "See recently used apps",
+            body = "So Killer can list the apps you've used recently. We never read what's inside them.",
             enabled = usageAccess,
             onEnable = onEnableUsage,
         )
@@ -148,6 +151,22 @@ fun PermissionsScreen(
             height = 60,
         )
 
+        // Slice 16 (K): when Continue is greyed out, say what is missing.
+        if (!both) {
+            Spacer(Modifier.height(12.dp))
+            val missing = listOfNotNull(
+                if (!usageAccess) "Usage access" else null,
+                if (!accessibility) "Accessibility" else null,
+            )
+            Text(
+                text = "Still needed: ${missing.joinToString(" and ")}",
+                color = KillerColors.TextSecondary,
+                fontSize = KillerType.BodySmall,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+
         Spacer(Modifier.height(12.dp))
 
         Text(
@@ -172,7 +191,8 @@ private fun PermissionCard(
     onEnable: () -> Unit,
 ) {
     val buttonBackground by animateColorAsState(
-        targetValue = if (enabled) KillerColors.Mint else KillerColors.Accent,
+        // Slice 16 (J): white text on this fill is ~4.9:1; Accent was ~3.7:1.
+        targetValue = if (enabled) KillerColors.Mint else KillerColors.ButtonFill,
         animationSpec = tween(KillerMotion.STANDARD_MS),
         label = "permissionButton",
     )

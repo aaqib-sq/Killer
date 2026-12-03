@@ -65,3 +65,12 @@ Header content (title, subtitle, search, Select all, Shizuku card) scrolling lis
 
 ## R16 — System apps out of Close All (Slice 14)
 Bulk close (Close All / Close selected) mein `isSystem` apps skip karo; single-X se band karna pehle jaisa rahe. Close All button ka count hamesha asal queue se mile (F3: button count aur queue ek hi `closable` list se bante hain). Verify-fail ki wajah "failed" / "Could not verify force stop" ki jagah "Restarted itself" likho — SIRF jab stop asal mein attempt hua ho (shell call safal, ya Settings confirm click hua ho); F5: bina attempt ke "Restarted itself" kabhi mat likho.
+
+## R17 — Select-all row hamesha dikhe (Slice 16, superseded Slice 15)
+Select-all/Deselect-all + Refresh row tabs ke saath `stickyHeader` mein pinned rahegi — kabhi scroll mein kho nahi jayegi. Slice 14 (R15) mein use scrolling list ke andar dalna galti thi: user ko "Select All kaam nahi kar raha" laga. Pinned row ek line ki patli rahegi taaki 5+ rows dikhte rahen.
+
+## R18 — Taala: khula vs band, kabhi ek hi glyph do rangon mein nahi (Slice 16)
+Unprotected row par KHULA taala (open shackle) dikhega — band taala grey rang mein kabhi nahi, kyunki user ko har row "pehle se locked" lagi thi. Protected row par band taala hara + "Kept safe" subtitle, pehle jaisa; dobara dabao to unlock (toast "Removed from Keep Safe"). "Select all • N" mein ginti hamesha woh hogi jo asal mein tick hogi (bulk-closable apps) — naam kabhi jhooth nahi bolega.
+
+## R19 — 6-jaancha UI dhancha (Slice 16, Claude ka framework)
+Har screen har badlav ke baad in 6 se jaanchi jayegi: **Sach** (shabd wahi jo app karta hai) / **Padhna** (size, contrast, kuch kata to nahi) / **Tap** (≥56dp, alag-alag, label wahi jo hota hai) / **Fit** (keyboard, sabse bada font, chhoti screen) / **Look** (gol kone, laal/mint, bade button, sirf dark) / **Shabd** (gair-technical aadmi samjhe). Har situation par: Permissions (pehli baar / aadhi / poori), Home (3 tabs, loading, khali, search + keyboard), Shizuku card (3 states), Closing (tez/dheema, Done ke 3 haal), dialogs + toast, sabse bada font.

@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -43,6 +41,7 @@ import dev.killer.engine.doneStateOf
 import dev.killer.engine.pluralize
 import dev.killer.ui.ClosingPhase
 import dev.killer.ui.components.DepthHalo
+import dev.killer.ui.components.KillerDialog
 import dev.killer.ui.components.OutlineButton
 import dev.killer.ui.components.PrimaryButton
 import dev.killer.ui.icons.KillerIcons
@@ -91,10 +90,19 @@ fun ClosingScreen(
     }
     var showDetails by remember { mutableStateOf(false) }
     if (showDetails) {
-        AlertDialog(onDismissRequest = { showDetails = false },
-            title = { Text("Not closed") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) { skippedDetails.forEach { Text(it) } } },
-            confirmButton = { TextButton(onClick = { showDetails = false }) { Text("Done") } })
+        // Slice 16 (D): the app's own dialog — big Done button, plain reasons.
+        KillerDialog(
+            onDismissRequest = { showDetails = false },
+            title = "Not closed",
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                skippedDetails.forEach {
+                    Text(it, color = KillerColors.TextSecondary, fontSize = KillerType.Body)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            PrimaryButton(label = "Done", onClick = { showDetails = false })
+        }
     }
 
     // The ring eases; it never jumps.
@@ -105,6 +113,7 @@ fun ClosingScreen(
     )
 
     // Slice 10: the depth canvas — true black + red halo behind the content.
+    // Slice 16 (I): the screen scrolls — at the largest font nothing clips.
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -114,6 +123,7 @@ fun ClosingScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = KillerDimens.PagePadding),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -205,7 +215,9 @@ fun ClosingScreen(
         )
 
         if (done && skippedDetails.isNotEmpty()) {
-            TextButton(onClick = { showDetails = true }) { Text("See details") }
+            Spacer(Modifier.height(8.dp))
+            // Slice 16 (B): a real button, not a small text tap.
+            OutlineButton(label = "See details", onClick = { showDetails = true })
         }
         Spacer(Modifier.height(20.dp))
 
@@ -222,7 +234,9 @@ fun ClosingScreen(
 
         SeekLine(progress = if (done) 1f else animated, done = done)
 
-        Spacer(Modifier.weight(1f))
+        // Slice 16 (I): no weight spacer inside a scrolling column — it
+        // collapses to zero there. A fixed gap keeps the layout honest.
+        Spacer(Modifier.height(24.dp))
 
         if (!done) {
             OutlineButton(label = "Cancel", onClick = onCancel)
