@@ -57,6 +57,22 @@ object AppKillerEngine {
      */
     const val USAGE_STATS_WINDOW_MS: Long = 7 * 24 * 60 * 60 * 1000L // 7 days
 
+    /**
+     * Slice 18 (R20) — slow-path (Settings/Accessibility) timer budget.
+     * Sirf timer hain, behaviour nahi: label guard, second attempt aur
+     * FLAG_STOPPED verify jaise ke taise rehte hain. In values ko aur
+     * chhota karne se pehle device par check karo — Settings ka page
+     * system kholta hai, isliye slow path Shizuku jitna tez kabhi nahi hoga.
+     */
+    const val SLOW_PATH_POLL_INTERVAL_MS: Long = 50L // tha 100
+    const val SLOW_PATH_FIRST_ATTEMPT_TIMEOUT_MS: Long = 2000L // tha 3500
+    const val SLOW_PATH_DIALOG_WAIT_TIMEOUT_MS: Long = 1000L // tha 1500
+    const val SLOW_PATH_POST_CONFIRM_DELAY_MS: Long = 150L // tha 250
+    // Verify budget: 5 checks x 100ms = 500ms (tha 8 x 100ms = 800ms).
+    const val SLOW_PATH_VERIFY_CHECKS: Int = 5
+    const val SLOW_PATH_VERIFY_INTERVAL_MS: Long = 100L
+    const val SLOW_PATH_INTER_APP_DELAY_MS: Long = 100L // tha 150
+
     private val killedTimestamps = ConcurrentHashMap<String, Long>()
 
     @Volatile
@@ -716,7 +732,7 @@ object AppKillerEngine {
                     continue
                 }
 
-                // On Android 13+ (API 33+), allow 1 repeat-on-timeout (max 2 attempts) with 3500ms timeout each
+                // On Android 13+ (API 33+), allow 1 repeat-on-timeout (max 2 attempts) with 2000ms timeout each (Slice 18: tha 3500ms)
                 val maxAttempts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 2 else 1
                 var attempt = 0
                 var forceStopFound = false
@@ -748,9 +764,9 @@ object AppKillerEngine {
                     }
 
                     val startTime = System.currentTimeMillis()
-                    while (System.currentTimeMillis() - startTime < 3500) {
+                    while (System.currentTimeMillis() - startTime < SLOW_PATH_FIRST_ATTEMPT_TIMEOUT_MS) {
                         if (!coroutineContext.isActive) break
-                        delay(100)
+                        delay(SLOW_PATH_POLL_INTERVAL_MS)
 
                         val root = service.rootInActiveWindow ?: continue
                         // Require the resolved Settings package AND title
@@ -809,7 +825,7 @@ object AppKillerEngine {
                 if (forceStopClicked) {
                     val dialogStart = System.currentTimeMillis()
                     delay(150)
-                    while (System.currentTimeMillis() - dialogStart < 1500) {
+                    while (System.currentTimeMillis() - dialogStart < SLOW_PATH_DIALOG_WAIT_TIMEOUT_MS) {
                         if (!coroutineContext.isActive) break
                         val root = service.rootInActiveWindow ?: run {
                             delay(100)
@@ -825,7 +841,7 @@ object AppKillerEngine {
                         val confirmBtn = if (hasCancelButton(root)) findConfirmationDialogButton(root) else null
                         if (confirmBtn != null && isNodeAndAncestorsEnabled(confirmBtn)) {
                             if (performClick(confirmBtn)) confirmClicked = true
-                            delay(250)
+                            delay(SLOW_PATH_POST_CONFIRM_DELAY_MS)
                             break
                         }
                         delay(100)
@@ -833,9 +849,9 @@ object AppKillerEngine {
                     // A click alone is not evidence of a successful stop (e.g. an
                     // unrecognized confirmation dialog). Count only FLAG_STOPPED.
                     var confirmed = isPackageStopped(context, pkg)
-                    repeat(8) {
+                    repeat(SLOW_PATH_VERIFY_CHECKS) {
                         if (!confirmed) {
-                            delay(100)
+                            delay(SLOW_PATH_VERIFY_INTERVAL_MS)
                             confirmed = isPackageStopped(context, pkg)
                         }
                     }
@@ -850,7 +866,7 @@ object AppKillerEngine {
                         skipped.add(pkg to verifyFailureReason(stopAttempted = confirmClicked))
                         Log.d("Killer", "engine: $label could not verify force stop")
                     }
-                    delay(150)
+                    delay(SLOW_PATH_INTER_APP_DELAY_MS)
                 }
             }
 
