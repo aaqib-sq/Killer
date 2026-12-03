@@ -18,6 +18,7 @@ import dev.killer.engine.SHIZUKU_REQUEST_CODE
 import dev.killer.engine.ShizukuForceStopperImpl
 import dev.killer.engine.ShizukuStatus
 import dev.killer.engine.shizukuStatus
+import dev.killer.engine.summarizeKillReport
 import dev.killer.ui.overlay.ClosingOverlayController
 import dev.killer.ui.overlay.hasOverlayPermission
 import rikka.shizuku.Shizuku
@@ -33,7 +34,13 @@ import kotlinx.coroutines.withContext
 
 /** Exactly three screens. No nav library: three destinations and one back rule is less machinery than a graph. */
 enum class Screen { Permissions, Home, Closing }
-enum class AppTab { Running, Other, Core }
+
+/** Slice 14: Core → "Protected", Other → "System apps" (Claude review mistake 4). The label is what the tab shows. */
+enum class AppTab(val label: String) {
+    Running("Running"),
+    SystemApps("System apps"),
+    Protected("Protected"),
+}
 
 /** Closing screen phases, matching the concept's idle → running → done. */
 enum class ClosingPhase { Running, Done, Idle }
@@ -44,15 +51,31 @@ data class HomeApp(
     val label: String,
     val runningMinutes: Long,
     val keepReason: KeepReason?,
+    /** Slice 14 (R16): system apps are never bulk-closed, only single-X. */
+    val isSystem: Boolean = false,
+    /** Slice 14 (R12): protected by the user's own tap on the row's lock. */
+    val userProtected: Boolean = false,
 ) {
     val isKept: Boolean get() = keepReason != null
 
-    /** "Running, 42 min" / "Music playing, 18 min" — the concept's secondary line. */
+    /**
+     * Slice 14 (R14): "N min this week", no "Detected". A kept row leads
+     * with its reason ("Core app" / "Kept safe"); a row with no minutes and
+     * no reason shows nothing rather than an invented label.
+     */
     fun detail(): String {
-        val prefix = keepReason?.label ?: "Detected"
-        return if (runningMinutes > 0) "$prefix • $runningMinutes min foreground in 7 days" else prefix
+        val minutes = if (runningMinutes > 0) "$runningMinutes min this week" else null
+        return when {
+            keepReason != null && minutes != null -> "${keepReason.label} • $minutes"
+            keepReason != null -> keepReason.label
+            minutes != null -> minutes
+            else -> ""
+        }
     }
 }
+
+/** Slice 14 (R16, F3): only these apps can ever enter a bulk queue (Close All / Close selected). System apps close one by one with the X; kept apps never close. */
+fun bulkClosable(app: HomeApp): Boolean = !app.isKept && !app.isSystem
 
 data class KillerUiState(
     val screen: Screen = Screen.Home,
@@ -76,21 +99,23 @@ data class KillerUiState(
     val keptSafeCount: Int = 0,
     val skippedCount: Int = 0,
     val skippedDetails: List<String> = emptyList(),
+    /** Slice 14 (R14): true when Shizuku was Ready at the start of this run, so the fast path was used and no Settings screens appeared. */
+    val fastPath: Boolean = false,
     /** True when the progress overlay window was actually shown for this run. False means closing fell back to the in-app screen (usually the overlay permission is off on this install) — the Done screen says so. */
     val toast: String? = null,
     val query: String = "",
     val selectedRunning: Set<String> = emptySet(),
-    val selectedOther: Set<String> = emptySet(),
     val pendingTargets: List<HomeApp> = emptyList(),
     val pendingKept: List<HomeApp> = emptyList(),
 ) {
     val count: Int get() = apps.size
-    val closable: List<HomeApp> get() = apps.filter { !it.isKept }
+    /** Slice 14 (R16, F3): Close All's queue and its button count are this one list — system apps and kept apps can never enter it. */
+    val closable: List<HomeApp> get() = apps.filter(::bulkClosable)
     val keptRows: List<HomeApp> get() = apps.filter { it.isKept }
     val visibleApps: List<HomeApp> get() = when (tab) {
         AppTab.Running -> apps
-        AppTab.Other -> otherApps
-        AppTab.Core -> coreApps
+        AppTab.SystemApps -> otherApps
+        AppTab.Protected -> coreApps
     }
 }
 
@@ -119,6 +144,10 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
     init {
         _state.update { it.copy(screen = startScreen()) }
         refreshPermissions()
+        // Slice 14 (R12, F1): seed the alarm clock + phone as protected
+        // BEFORE the first list is built — synchronously, so Close All can
+        // never run before the persisted list exists.
+        dev.killer.engine.UserKeepSafe.ensureSeeded(context)
         loadApps()
     }
 
@@ -233,13 +262,19 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                 val minutes = foregroundMinutes()
                 val launchers = AppKillerEngine.launcherPackages(context)
                 fun isLauncher(packageName: String) = launchers?.contains(packageName) ?: true
-                fun row(info: AppInfo): HomeApp = HomeApp(
-                    packageName = info.packageName,
-                    label = info.label,
-                    runningMinutes = minutes[info.packageName] ?: 0L,
-                    keepReason = if (AppCategories.isCore(info.packageName) || isLauncher(info.packageName))
-                        KeepReason.KillerItself else KeepSafe.reasonToKeep(context, info.packageName),
-                )
+                fun row(info: AppInfo): HomeApp {
+                    val reason = if (AppCategories.isCore(info.packageName) || isLauncher(info.packageName))
+                        KeepReason.KillerItself else KeepSafe.reasonToKeep(context, info.packageName)
+                    return HomeApp(
+                        packageName = info.packageName,
+                        label = info.label,
+                        runningMinutes = minutes[info.packageName] ?: 0L,
+                        keepReason = reason,
+                        isSystem = info.isSystem,
+                        // Slice 14 (R12): only the user's own tap protects; core/launcher rows carry KillerItself above.
+                        userProtected = reason == KeepReason.UserProtected,
+                    )
+                }
                 val running = installed.filter { AppCategories.isRunning(it) && !isLauncher(it.packageName) }
                     .map(::row).sortedWith(compareByDescending<HomeApp> { it.isKept }.thenBy { it.label.lowercase() })
                 val other = installed.filter { AppCategories.belongsToOtherTab(it) && !isLauncher(it.packageName) }.map(::row)
@@ -247,8 +282,8 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                 Triple(running, other, core)
             }
             _state.update { it.copy(apps = rows.first, otherApps = rows.second, coreApps = rows.third, loading = false,
-                selectedRunning = it.selectedRunning.intersect(rows.first.filterNot { row -> row.isKept }.map { row -> row.packageName }.toSet()),
-                selectedOther = it.selectedOther.intersect(rows.second.filterNot { row -> row.isKept }.map { row -> row.packageName }.toSet())) }
+                // Slice 14 (R16): a selection can only ever hold bulk-closable apps — a system app must never sit in "Close selected • N".
+                selectedRunning = it.selectedRunning.intersect(rows.first.filter(::bulkClosable).map { row -> row.packageName }.toSet())) }
         }
     }
 
@@ -283,25 +318,37 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setQuery(query: String) = _state.update { it.copy(query = query) }
-    fun toggleRunning(packageName: String) = _state.update {
-        it.copy(selectedRunning = if (packageName in it.selectedRunning) it.selectedRunning - packageName else it.selectedRunning + packageName)
+
+    /**
+     * Slice 14 (R12): tap the lock on a row toggles that app's protection.
+     * The choice persists (reboot-safe); the list reloads so the row flips
+     * to locked/unlocked at once. Core apps have no toggle and are refused
+     * here as well — the lock on a core row is never tappable.
+     */
+    fun toggleKeepSafe(packageName: String) {
+        if (AppCategories.isCore(packageName)) return
+        viewModelScope.launch {
+            val nowProtected = withContext(Dispatchers.IO) {
+                dev.killer.engine.UserKeepSafe.toggleUserProtected(context, packageName)
+            }
+            showToast(if (nowProtected) "Kept safe — Killer won't close it." else "Removed from Keep Safe.")
+            loadApps()
+        }
     }
-    fun selectRunning() = _state.update { it.copy(selectedRunning = it.apps.filterNot { row -> row.isKept }.map { row -> row.packageName }.toSet()) }
+
+    fun toggleRunning(packageName: String) = _state.update {
+        // Slice 14 (R16): a system app can never be selected for bulk close — its checkbox is not shown at all.
+        val app = it.apps.find { row -> row.packageName == packageName }
+        if (app == null || !bulkClosable(app)) it else it.copy(
+            selectedRunning = if (packageName in it.selectedRunning) it.selectedRunning - packageName else it.selectedRunning + packageName,
+        )
+    }
+    fun selectRunning() = _state.update { it.copy(selectedRunning = it.apps.filter(::bulkClosable).map { row -> row.packageName }.toSet()) }
     fun clearRunning() = _state.update { it.copy(selectedRunning = emptySet()) }
     fun closeSelectedRunning() {
         val s = _state.value
-        startClosing(s.apps.filter { it.packageName in s.selectedRunning && !it.isKept }, s.keptRows)
+        startClosing(s.apps.filter { it.packageName in s.selectedRunning && bulkClosable(it) }, s.keptRows)
     }
-    fun toggleOther(packageName: String) = _state.update {
-        it.copy(selectedOther = if (packageName in it.selectedOther) it.selectedOther - packageName else it.selectedOther + packageName)
-    }
-    fun selectOther() = _state.update { it.copy(selectedOther = it.otherApps.filterNot { row -> row.isKept }.map { row -> row.packageName }.toSet()) }
-    fun clearOther() = _state.update { it.copy(selectedOther = emptySet()) }
-    fun closeSelectedOther() {
-        val s = _state.value
-        startClosing(s.otherApps.filter { it.packageName in s.selectedOther && !it.isKept }, s.keptRows)
-    }
-
     fun setTab(tab: AppTab) = _state.update { it.copy(tab = tab) }
 
     fun showToast(text: String?) = _state.update { it.copy(toast = text) }
@@ -346,6 +393,8 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                 skippedCount = 0,
                 skippedDetails = emptyList(),
                 keptSafeCount = kept.size,
+                // Slice 14 (R14): Shizuku Ready means the fast path runs and no Settings screens appear.
+                fastPath = it.shizukuStatus == ShizukuStatus.Ready,
             )
         }
 
@@ -408,14 +457,15 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                 // At Done the overlay goes away and the Done screen shows.
                 overlayController.hide("done")
 
+                // Slice 14 (R13): "Already stopped" counts as closed, never as skipped.
+                val summary = summarizeKillReport(report)
                 _state.update {
                     it.copy(
                         phase = ClosingPhase.Done,
                         selectedRunning = emptySet(),
-                        selectedOther = emptySet(),
                         ringProgress = 1f,
-                        closedCount = report.killed.size,
-                        skippedCount = report.skipped.count { it.second != "Protected" },
+                        closedCount = summary.closed,
+                        skippedCount = summary.skipped,
                         skippedDetails = report.skipped.map { (pkg, reason) -> "${labels[pkg] ?: pkg}: $reason" },
                         keptSafeCount = kept.size + report.skipped.count { it.second == "Protected" },
                     )

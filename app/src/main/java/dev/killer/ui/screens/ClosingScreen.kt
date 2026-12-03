@@ -38,6 +38,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.killer.engine.DoneState
+import dev.killer.engine.doneStateOf
+import dev.killer.engine.pluralize
 import dev.killer.ui.ClosingPhase
 import dev.killer.ui.components.DepthHalo
 import dev.killer.ui.components.OutlineButton
@@ -66,10 +69,26 @@ fun ClosingScreen(
     keptSafeCount: Int,
     skippedCount: Int,
     skippedDetails: List<String>,
+    /** Slice 14 (R14): on the fast path no Settings screens appear, so the running line says so. */
+    fastPath: Boolean,
     onCancel: () -> Unit,
     onBackHome: () -> Unit,
 ) {
     val done = phase == ClosingPhase.Done
+    // Slice 14 (R13): the Done screen reports only verified states — all
+    // closed is mint "Done.", partial is amber "Closed X of Y", none is
+    // "Couldn't close them". The ring and the centre icon follow the state.
+    val doneState = doneStateOf(closedCount, total)
+    val doneTitle = when (doneState) {
+        DoneState.All -> "Done."
+        DoneState.Partial -> "Closed $closedCount of $total"
+        DoneState.None -> "Couldn't close them"
+    }
+    val doneColor = when (doneState) {
+        DoneState.All -> KillerColors.Mint
+        DoneState.Partial -> KillerColors.Amber
+        DoneState.None -> KillerColors.Accent
+    }
     var showDetails by remember { mutableStateOf(false) }
     if (showDetails) {
         AlertDialog(onDismissRequest = { showDetails = false },
@@ -111,7 +130,7 @@ fun ClosingScreen(
         Spacer(Modifier.height(32.dp))
 
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(KillerDimens.RingSize)) {
-            ProgressRing(progress = if (done) 1f else animated, done = done)
+            ProgressRing(progress = if (done) 1f else animated, ringColor = if (done) doneColor else KillerColors.Accent)
 
             if (done) {
                 // Explicit receiver: this Box is not a ColumnScope.
@@ -120,14 +139,20 @@ fun ClosingScreen(
                     enter = fadeIn(tween(KillerMotion.STANDARD_MS)) +
                         scaleIn(tween(KillerMotion.STANDARD_MS), initialScale = 0.96f),
                 ) {
+                    // Slice 14 (R13): a check only when something actually
+                    // closed — "Couldn't close them" never wears a mint check.
                     Box(
                         modifier = Modifier
                             .size(64.dp)
                             .clip(RoundedCornerShape(percent = 50))
-                            .background(KillerColors.Mint.copy(alpha = 0.15f)),
+                            .background(doneColor.copy(alpha = 0.15f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        KillerIcons.Draw(KillerIcons.Check, 36, KillerColors.Mint)
+                        KillerIcons.Draw(
+                            if (closedCount > 0) KillerIcons.Check else KillerIcons.X,
+                            36,
+                            doneColor,
+                        )
                     }
                 }
             } else {
@@ -152,8 +177,8 @@ fun ClosingScreen(
         Spacer(Modifier.height(24.dp))
 
         Text(
-            text = if (done) "Done." else "Closing $currentLabel…",
-            color = KillerColors.TextPrimary,
+            text = if (done) doneTitle else "Closing $currentLabel…",
+            color = if (done) doneColor else KillerColors.TextPrimary,
             fontSize = KillerType.Headline,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = KillerType.TightTracking.sp,
@@ -165,8 +190,12 @@ fun ClosingScreen(
 
         Text(
             text = if (done) {
-                "$closedCount apps closed • $keptSafeCount kept safe" +
-                    if (skippedCount > 0) " • $skippedCount not closed" else ""
+                // Slice 14 (R13): "1 app closed", never "1 apps closed".
+                "${pluralize(closedCount, "app")} closed • $keptSafeCount kept safe" +
+                    if (skippedCount > 0) " • ${pluralize(skippedCount, "app")} not closed" else ""
+            } else if (fastPath) {
+                // Slice 14 (R14): on the fast path no Settings screens appear at all.
+                "Closing fast with Shizuku — no Settings screens."
             } else {
                 "Settings screens appear while apps are closed."
             },
@@ -207,8 +236,7 @@ fun ClosingScreen(
 }
 
 @Composable
-private fun ProgressRing(progress: Float, done: Boolean) {
-    val ringColor = if (done) KillerColors.Mint else KillerColors.Accent
+private fun ProgressRing(progress: Float, ringColor: Color) {
     Canvas(modifier = Modifier.size(KillerDimens.RingSize)) {
         val stroke = 14.dp.toPx()
         val inset = stroke / 2f

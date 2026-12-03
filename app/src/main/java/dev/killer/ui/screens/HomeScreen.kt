@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import dev.killer.engine.ShizukuStatus
 import dev.killer.ui.HomeApp
 import dev.killer.ui.AppTab
+import dev.killer.ui.bulkClosable
 import dev.killer.ui.components.DepthHalo
 import dev.killer.ui.components.KillerCard
 import dev.killer.ui.components.KillerHeader
@@ -56,9 +59,16 @@ import dev.killer.ui.theme.KillerType
 
 /**
  * Screen 2 — Home. The list.
- * Copy from the concept: "{n} apps running", "Tap one to close it. Or close them all at once.",
- * sticky "Close All • {n}", empty state "All quiet."
+ *
+ * Slice 14 (R14/R15/R16): true words ("{n} apps to close", "Nothing to
+ * close right now", "N min this week"), the header lives INSIDE the
+ * scrolling list with only the tabs pinned (stickyHeader) so 5+ rows are
+ * visible, `imePadding()` keeps search results above the keyboard, and
+ * bulk close never touches system apps — the System apps tab has no
+ * selection and no Close button; a system app closes one by one with its X.
+ * The lock on a row toggles that app's Keep Safe protection (R12).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     apps: List<HomeApp>,
@@ -69,11 +79,6 @@ fun HomeScreen(
     onSelectRunning: () -> Unit,
     onClearRunning: () -> Unit,
     onCloseSelectedRunning: () -> Unit,
-    selectedOther: Set<String>,
-    onToggleOther: (String) -> Unit,
-    onSelectOther: () -> Unit,
-    onClearOther: () -> Unit,
-    onCloseSelected: () -> Unit,
     onRefresh: () -> Unit,
     runningCount: Int,
     closableCount: Int,
@@ -82,6 +87,7 @@ fun HomeScreen(
     onTab: (AppTab) -> Unit,
     onCloseOne: (HomeApp) -> Unit,
     onCloseAll: () -> Unit,
+    onToggleKeepSafe: (String) -> Unit,
     // Slice 13: the Shizuku fast-close card lives on Home too — the
     // Permissions screen is first-run only, so existing users never see it
     // there. Same state the Permissions card uses, refreshed on resume.
@@ -93,136 +99,179 @@ fun HomeScreen(
         DepthHalo()
         Column(modifier = Modifier.fillMaxSize()) {
 
-        Column(modifier = Modifier.padding(horizontal = KillerDimens.PagePadding)) {
-            Spacer(Modifier.height(3.dp))
-            // Header keeps the concept's exact chrome: logo + wordmark + "{n} running".
-            KillerHeader(trailingPill = "$runningCount running", markSize = 32, wordmarkSize = 19)
+        // Slice 14 (R15): the header scrolls with the list — only the tabs
+        // stay pinned. The sticky Close button below is the one thing that
+        // never scrolls away.
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
+            contentPadding = PaddingValues(horizontal = KillerDimens.PagePadding),
+            verticalArrangement = Arrangement.spacedBy(KillerDimens.BetweenCards),
+        ) {
+            item {
+                Column {
+                    Spacer(Modifier.height(3.dp))
+                    // Header keeps the concept's exact chrome: logo + wordmark + "{n} to close".
+                    KillerHeader(trailingPill = "$runningCount to close", markSize = 32, wordmarkSize = 19)
 
-            Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(24.dp))
 
-            Text(
-                text = if (tab == AppTab.Running) "$runningCount apps running" else if (tab == AppTab.Other) "Other apps" else "Core apps",
-                color = KillerColors.TextPrimary,
-                fontSize = KillerType.HeadlineLarge,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = KillerType.TightTracking.sp,
-                lineHeight = 32.sp,
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                text = "Tap one to close it. Or close them all at once.",
-                color = KillerColors.TextSecondary,
-                fontSize = KillerType.Body,
-            )
-
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppTab.entries.forEach { option ->
-                    val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Text(
-                        text = option.name,
-                        color = if (tab == option) KillerColors.TextPrimary else KillerColors.TextSecondary,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                            .background(if (tab == option) KillerColors.Accent else KillerColors.Surface2)
-                            .clickableNoRipple(true, interaction) { onTab(option) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        text = when (tab) {
+                            AppTab.Running -> "$runningCount apps to close"
+                            AppTab.SystemApps -> "System apps"
+                            AppTab.Protected -> "Protected"
+                        },
+                        color = KillerColors.TextPrimary,
+                        fontSize = KillerType.HeadlineLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = KillerType.TightTracking.sp,
+                        lineHeight = 32.sp,
                     )
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        text = when (tab) {
+                            // Slice 14 (R14): a row tap does nothing — only the X closes one app.
+                            AppTab.Running -> "Tap ✕ to close one app, or close them all at once."
+                            AppTab.SystemApps -> "System apps that aren't active right now."
+                            AppTab.Protected -> "These stay open to keep your phone safe."
+                        },
+                        color = KillerColors.TextSecondary,
+                        fontSize = KillerType.Body,
+                    )
+
+                    Spacer(Modifier.height(12.dp))
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(value = query, onValueChange = onQuery, singleLine = true,
-                label = { Text("Search apps or packages") }, modifier = Modifier.fillMaxWidth())
-            // One toggle button above the list, on Running and Other alike:
-            // it selects all, and the same button deselects all.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (tab == AppTab.Running) {
-                    TextButton(onClick = if (selectedRunning.isNotEmpty()) onClearRunning else onSelectRunning) {
-                        Text(if (selectedRunning.isNotEmpty()) "Deselect all" else "Select all")
+
+            // Slice 14 (R15, F4): the tabs are the ONLY pinned header — the
+            // search, the select row and the Shizuku card scroll away so the
+            // list gets the screen.
+            stickyHeader {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(KillerColors.Background)
+                        .padding(vertical = 4.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppTab.entries.forEach { option ->
+                            val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                            Text(
+                                text = option.label,
+                                color = if (tab == option) KillerColors.TextPrimary else KillerColors.TextSecondary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                                    .background(if (tab == option) KillerColors.Accent else KillerColors.Surface2)
+                                    .clickableNoRipple(true, interaction) { onTab(option) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            )
+                        }
                     }
                 }
-                if (tab == AppTab.Other) {
-                    TextButton(onClick = if (selectedOther.isNotEmpty()) onClearOther else onSelectOther) {
-                        Text(if (selectedOther.isNotEmpty()) "Deselect all" else "Select all")
+            }
+
+            item {
+                OutlinedTextField(value = query, onValueChange = onQuery, singleLine = true,
+                    label = { Text("Search apps or packages") }, modifier = Modifier.fillMaxWidth())
+            }
+
+            // One toggle button above the list: it selects all, and the same
+            // button deselects all. Running tab only — the System apps tab
+            // has no bulk close, so there is nothing to select.
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (tab == AppTab.Running) {
+                        TextButton(onClick = if (selectedRunning.isNotEmpty()) onClearRunning else onSelectRunning) {
+                            Text(if (selectedRunning.isNotEmpty()) "Deselect all" else "Select all")
+                        }
                     }
+                    TextButton(onClick = onRefresh) { Text("Refresh") }
                 }
-                TextButton(onClick = onRefresh) { Text("Refresh") }
             }
 
             // Slice 13: fast-close card, above the list on every tab. It
             // never gates closing — it only turns the fast path on or off.
-            Spacer(Modifier.height(12.dp))
-            ShizukuHomeCard(status = shizukuStatus, onEnableShizuku = onEnableShizuku)
-            Spacer(Modifier.height(12.dp))
-        }
+            item {
+                ShizukuHomeCard(status = shizukuStatus, onEnableShizuku = onEnableShizuku)
+            }
 
-        // The list settles gently: cards fade + slide out, never just vanish.
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            // The list settles gently: cards fade + slide out, never just vanish.
             if (loading) {
-                Text("Loading apps…", color = KillerColors.TextSecondary, modifier = Modifier.padding(24.dp))
-            } else if (apps.isEmpty() && tab == AppTab.Running && query.isBlank()) {
-                EmptyState()
-            } else if (apps.isEmpty()) {
-                Text("No apps found", color = KillerColors.TextSecondary, modifier = Modifier.padding(24.dp))
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = KillerDimens.PagePadding),
-                    verticalArrangement = Arrangement.spacedBy(KillerDimens.BetweenCards),
-                ) {
-                    items(apps, key = { it.packageName }) { app ->
-                        // Explicit receiver: LazyItemScope is not a ColumnScope.
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = true,
-                            enter = fadeIn(tween(KillerMotion.STANDARD_MS)) +
-                                slideInVertically(tween(KillerMotion.STANDARD_MS)) { it / 6 },
-                            exit = fadeOut(tween(KillerMotion.STANDARD_MS)) +
-                                shrinkVertically(tween(KillerMotion.STANDARD_MS)),
-                        ) {
-                            AppCard(app = app, onClose = { onCloseOne(app) },
-                                selected = (tab == AppTab.Running && app.packageName in selectedRunning) ||
-                                    (tab == AppTab.Other && app.packageName in selectedOther),
-                                onSelect = if (!app.isKept && (tab == AppTab.Running || tab == AppTab.Other)) {
-                                    if (tab == AppTab.Running) ({ onToggleRunning(app.packageName) }) else ({ onToggleOther(app.packageName) })
-                                } else null)
-                        }
-                    }
-                    item { Spacer(Modifier.height(8.dp)) }
+                item {
+                    Text("Loading apps…", color = KillerColors.TextSecondary, modifier = Modifier.padding(24.dp))
                 }
+            } else if (apps.isEmpty() && tab == AppTab.Running && query.isBlank()) {
+                item {
+                    Box(modifier = Modifier.fillParentMaxHeight(0.6f)) {
+                        EmptyState()
+                    }
+                }
+            } else if (apps.isEmpty()) {
+                item {
+                    Text("No apps found", color = KillerColors.TextSecondary, modifier = Modifier.padding(24.dp))
+                }
+            } else {
+                items(apps, key = { it.packageName }) { app ->
+                    // Explicit receiver: LazyItemScope is not a ColumnScope.
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = true,
+                        enter = fadeIn(tween(KillerMotion.STANDARD_MS)) +
+                            slideInVertically(tween(KillerMotion.STANDARD_MS)) { it / 6 },
+                        exit = fadeOut(tween(KillerMotion.STANDARD_MS)) +
+                            shrinkVertically(tween(KillerMotion.STANDARD_MS)),
+                    ) {
+                        AppCard(
+                            app = app,
+                            onClose = { onCloseOne(app) },
+                            selected = tab == AppTab.Running && app.packageName in selectedRunning,
+                            // Slice 14 (R16): only bulk-closable rows on the
+                            // Running tab get a checkbox — a system app's
+                            // checkbox would promise a bulk close that never happens.
+                            onSelect = if (tab == AppTab.Running && bulkClosable(app)) {
+                                { onToggleRunning(app.packageName) }
+                            } else null,
+                            onToggleKeepSafe = onToggleKeepSafe,
+                        )
+                    }
+                }
+                item { Spacer(Modifier.height(8.dp)) }
             }
         }
 
-        // Sticky, never scrolls away.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(KillerColors.Background)
-                .padding(horizontal = KillerDimens.PagePadding, vertical = 12.dp),
-        ) {
-            PrimaryButton(
-                label = when (tab) {
-                    AppTab.Running -> if (selectedRunning.isNotEmpty()) "Close selected • ${selectedRunning.size}" else "Close All • $closableCount"
-                    AppTab.Other -> "Close selected • ${selectedOther.size}"
-                    AppTab.Core -> "Close All • $closableCount"
-                },
-                enabled = !loading && ((tab == AppTab.Running && closableCount > 0) || (tab == AppTab.Other && selectedOther.isNotEmpty())),
-                onClick = when (tab) {
-                    AppTab.Running -> if (selectedRunning.isNotEmpty()) onCloseSelectedRunning else onCloseAll
-                    AppTab.Other -> onCloseSelected
-                    AppTab.Core -> onCloseAll
-                },
-                height = KillerDimens.PrimaryButtonHeight.value.toInt(),
-            )
+        // Sticky, never scrolls away. Running tab only: the System apps tab
+        // has no bulk close (R16) and the Protected tab has nothing to close.
+        if (tab == AppTab.Running) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(KillerColors.Background)
+                    .padding(horizontal = KillerDimens.PagePadding, vertical = 12.dp),
+            ) {
+                PrimaryButton(
+                    label = if (selectedRunning.isNotEmpty()) "Close selected • ${selectedRunning.size}" else "Close All • $closableCount",
+                    enabled = !loading && (selectedRunning.isNotEmpty() || closableCount > 0),
+                    onClick = if (selectedRunning.isNotEmpty()) onCloseSelectedRunning else onCloseAll,
+                    height = KillerDimens.PrimaryButtonHeight.value.toInt(),
+                )
+            }
         }
         }
     }
 }
 
 @Composable
-private fun AppCard(app: HomeApp, onClose: () -> Unit, selected: Boolean, onSelect: (() -> Unit)?) {
+private fun AppCard(
+    app: HomeApp,
+    onClose: () -> Unit,
+    selected: Boolean,
+    onSelect: (() -> Unit)?,
+    onToggleKeepSafe: (String) -> Unit,
+) {
     val (cardScale, cardInteraction) = tapScale()
+    val (xScale, xInteraction) = tapScale()
+    val (lockScale, lockInteraction) = tapScale()
 
     Row(
         modifier = Modifier
@@ -270,18 +319,58 @@ private fun AppCard(app: HomeApp, onClose: () -> Unit, selected: Boolean, onSele
         if (onSelect != null) {
             androidx.compose.material3.Checkbox(checked = selected, onCheckedChange = { onSelect() })
         }
-        // One big X in a soft circle. No swipe, no long-press, no checkbox.
-        val (xScale, xInteraction) = tapScale()
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .then(xScale)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(KillerColors.Surface2)
-                .clickableNoRipple(enabled = !app.isKept, interaction = xInteraction, onClick = onClose),
-            contentAlignment = Alignment.Center,
-        ) {
-            KillerIcons.Draw(if (app.isKept) KillerIcons.Lock else KillerIcons.X, 20, KillerColors.TextSecondary)
+
+        if (app.isKept) {
+            // Slice 14 (R12): the lock sits in the X slot. A user-protected
+            // row's lock is mint and tappable — tap again to unprotect. A
+            // core row's lock is fixed: core apps are never closable.
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .then(lockScale)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(KillerColors.Surface2)
+                    .clickableNoRipple(
+                        enabled = app.userProtected,
+                        interaction = lockInteraction,
+                        onClick = { onToggleKeepSafe(app.packageName) },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                KillerIcons.Draw(
+                    KillerIcons.Lock, 20,
+                    if (app.userProtected) KillerColors.Mint else KillerColors.TextSecondary,
+                )
+            }
+        } else {
+            // Slice 14 (R12): a closable row carries its own lock toggle
+            // next to the X — tap it to protect this app.
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .then(lockScale)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(KillerColors.Surface2)
+                    .clickableNoRipple(enabled = true, interaction = lockInteraction, onClick = { onToggleKeepSafe(app.packageName) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                KillerIcons.Draw(KillerIcons.Lock, 20, KillerColors.TextSecondary)
+            }
+
+            Spacer(Modifier.size(8.dp))
+
+            // One big X in a soft circle. No swipe, no long-press, no checkbox.
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .then(xScale)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(KillerColors.Surface2)
+                    .clickableNoRipple(enabled = true, interaction = xInteraction, onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                KillerIcons.Draw(KillerIcons.X, 20, KillerColors.TextSecondary)
+            }
         }
     }
 }
@@ -375,9 +464,10 @@ private fun ShizukuHomeCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
+                    // Slice 14 (R14): "instant" is not true — the fast path is much faster, not instant.
                     text = when (status) {
-                        ShizukuStatus.Ready -> "Shizuku is on — closing is instant."
-                        ShizukuStatus.NeedsPermission -> "Tap Enable — Shizuku asks once, then closing is instant."
+                        ShizukuStatus.Ready -> "Shizuku is on — closing is much faster."
+                        ShizukuStatus.NeedsPermission -> "Tap Enable — Shizuku asks once, then closing is much faster."
                         ShizukuStatus.NotRunning -> "Start Shizuku first, then tap Enable here."
                     },
                     color = KillerColors.TextSecondary,
@@ -447,7 +537,8 @@ private fun EmptyState() {
                 Spacer(Modifier.height(4.dp))
 
                 Text(
-                    text = "Nothing is running in the background.",
+                    // Slice 14 (R14): the list is a 7-day usage guess, not a live "running" list.
+                    text = "Nothing to close right now.",
                     color = KillerColors.TextSecondary,
                     fontSize = KillerType.BodySmall,
                 )

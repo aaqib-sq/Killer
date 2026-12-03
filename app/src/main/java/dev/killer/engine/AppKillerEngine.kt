@@ -510,6 +510,16 @@ object AppKillerEngine {
     fun isLauncher(context: Context, packageName: String): Boolean =
         launcherPackages(context)?.contains(packageName) ?: true
 
+    /**
+     * Slice 14 (F5): only call a verify failure "Restarted itself" when the
+     * stop was actually attempted — a shell force-stop that returned success,
+     * or a Settings confirmation that was actually clicked. A stop that was
+     * never attempted stays "Could not verify force stop": relabelling it
+     * would blame the app for something it did not do.
+     */
+    fun verifyFailureReason(stopAttempted: Boolean): String =
+        if (stopAttempted) "Restarted itself" else "Could not verify force stop"
+
     suspend fun executeKillList(
         context: Context,
         packagesToKill: List<String>,
@@ -622,10 +632,11 @@ object AppKillerEngine {
                             Log.d("Killer", "engine: $label killed (shizuku)")
                             continue
                         }
-                        // The call succeeded but the app is not stopped (a system
-                        // app that auto-restarts): the Settings path would fail
-                        // the same verify, so skip without burning its timeouts.
-                        skipped.add(pkg to "Could not verify force stop")
+                        // The call succeeded but the app is not stopped: the
+                        // shell force-stop ran, so the app came back on its
+                        // own (a system app that auto-restarts). Skip without
+                        // burning the Settings path's timeouts.
+                        skipped.add(pkg to verifyFailureReason(stopAttempted = true))
                         Log.d("Killer", "engine: $label could not verify force stop (shizuku)")
                         continue
                     }
@@ -657,6 +668,9 @@ object AppKillerEngine {
                 var forceStopFound = false
                 var forceStopClicked = false
                 var forceStopDisabled = false
+                // Slice 14 (F5): only a confirmation click that actually
+                // happened counts as an attempted stop.
+                var confirmClicked = false
 
                 while (attempt < maxAttempts && !forceStopFound && !forceStopDisabled) {
                     attempt++
@@ -743,7 +757,7 @@ object AppKillerEngine {
                             isLauncher(context, pkg) || pkg in protectedPackages) break
                         val confirmBtn = if (hasCancelButton(root)) findConfirmationDialogButton(root) else null
                         if (confirmBtn != null && isNodeAndAncestorsEnabled(confirmBtn)) {
-                            performClick(confirmBtn)
+                            if (performClick(confirmBtn)) confirmClicked = true
                             delay(250)
                             break
                         }
@@ -763,7 +777,10 @@ object AppKillerEngine {
                         killed.add(pkg)
                         Log.d("Killer", "engine: $label killed")
                     } else {
-                        skipped.add(pkg to "Could not verify force stop")
+                        // Slice 14 (F5): "Restarted itself" only when the
+                        // confirmation was actually clicked; a dialog that
+                        // never appeared stays "Could not verify".
+                        skipped.add(pkg to verifyFailureReason(stopAttempted = confirmClicked))
                         Log.d("Killer", "engine: $label could not verify force stop")
                     }
                     delay(150)
