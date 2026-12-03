@@ -14,9 +14,8 @@ class KillerCopyTest {
     @Test
     fun keepReasonsMatchTheBriefWording() {
         // Slice 7: only the core rule survives; the app-level rules are gone.
+        // Slice 17: the user's own Keep Safe list is removed entirely.
         assertEquals("Core app", KeepReason.KillerItself.label)
-        // Slice 14: the user's own list protects with this label.
-        assertEquals("Kept safe", KeepReason.UserProtected.label)
     }
 
     @Test

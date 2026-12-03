@@ -59,18 +59,17 @@ import dev.killer.ui.theme.KillerType
 /**
  * Screen 2 — Home. The list.
  *
- * Slice 14 (R14/R15/R16): true words ("{n} apps to close", "Nothing to
- * close right now", "N min this week"), the header lives INSIDE the
- * scrolling list with only the tabs pinned (stickyHeader) so 5+ rows are
- * visible, `imePadding()` keeps search results above the keyboard, and
- * bulk close never touches system apps — the System apps tab has no
- * selection and no Close button; a system app closes one by one with its X.
- * The lock on a row toggles that app's Keep Safe protection (R12).
+ * Slice 14 (R14/R15): true words ("{n} apps to close", "Nothing to close
+ * right now", "N min this week"), the header lives INSIDE the scrolling
+ * list with only the tabs pinned (stickyHeader) so 5+ rows are visible,
+ * `imePadding()` keeps search results above the keyboard. Slice 17: the
+ * user Keep Safe lock is REMOVED — every non-core row has a checkbox and
+ * Select All ticks them all; he saves an app himself by unchecking it.
  *
- * Slice 16: lock clarity (open vs closed glyph, R18), the Select-all row
- * pinned with the tabs (R17), honest "Select all • N", tap targets ≥ 56dp,
- * proper loading/empty states, built-in list animation, min-height rows,
- * the closing-cost line once, and the Close button fading over the list.
+ * Slice 16: the Select-all row pinned with the tabs (R17), honest
+ * "Select all • N", tap targets ≥ 56dp, proper loading/empty states,
+ * min-height rows, the closing-cost line once, and the Close button
+ * fading over the list.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -93,7 +92,6 @@ fun HomeScreen(
     onTab: (AppTab) -> Unit,
     onCloseOne: (HomeApp) -> Unit,
     onCloseAll: () -> Unit,
-    onToggleKeepSafe: (String) -> Unit,
     // Slice 13: the Shizuku fast-close card lives on Home too — the
     // Permissions screen is first-run only, so existing users never see it
     // there. Same state the Permissions card uses, refreshed on resume.
@@ -198,7 +196,7 @@ fun HomeScreen(
 
                     // Slice 16 (B, R17): one slim pinned row, every control 56dp.
                     // "Select all • N" says exactly how many it will tick —
-                    // only bulk-closable apps; system and kept apps have no checkbox.
+                    // every non-core app (Slice 17: the R16 system exclusion is gone).
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().height(KillerDimens.MinTapTarget),
@@ -349,13 +347,12 @@ fun HomeScreen(
                         app = app,
                         onClose = { onCloseOne(app) },
                         selected = tab == AppTab.Running && app.packageName in selectedRunning,
-                        // Slice 14 (R16): only bulk-closable rows on the
-                        // Running tab get a checkbox — a system app's
-                        // checkbox would promise a bulk close that never happens.
+                        // Slice 17: every non-core row on the Recent tab gets
+                        // a checkbox — system apps included. Uncheck = stays
+                        // for this run; that is how he saves an app now.
                         onSelect = if (tab == AppTab.Running && bulkClosable(app)) {
                             { onToggleRunning(app.packageName) }
                         } else null,
-                        onToggleKeepSafe = onToggleKeepSafe,
                     )
                 }
                 item { Spacer(Modifier.height(8.dp)) }
@@ -363,7 +360,7 @@ fun HomeScreen(
         }
 
         // Sticky, never scrolls away. Running tab only: the System apps tab
-        // has no bulk close (R16) and the Protected tab has nothing to close.
+        // has no bulk button and the Protected tab has nothing to close.
         if (tab == AppTab.Running) {
             Box(
                 modifier = Modifier
@@ -407,11 +404,9 @@ private fun AppCard(
     onClose: () -> Unit,
     selected: Boolean,
     onSelect: (() -> Unit)?,
-    onToggleKeepSafe: (String) -> Unit,
 ) {
     val (cardScale, cardInteraction) = tapScale()
     val (xScale, xInteraction) = tapScale()
-    val (lockScale, lockInteraction) = tapScale()
 
     Row(
         modifier = modifier
@@ -470,53 +465,20 @@ private fun AppCard(
         }
 
         if (app.isKept) {
-            // Slice 16 (R18): a protected row keeps the CLOSED lock, mint
-            // when the user protected it. Tap again to unprotect. A core
-            // row's lock is fixed: core apps are never closable.
+            // Slice 17: only core rows are ever kept now, and their lock is
+            // FIXED — grey, not tappable, in the X slot. There is no user
+            // lock any more; the user saves an app by unchecking it.
             Box(
                 modifier = Modifier
                     .size(KillerDimens.MinTapTarget)
-                    .then(lockScale)
                     .clip(RoundedCornerShape(percent = 50))
                     .background(KillerColors.Surface2)
-                    .clickableNoRipple(
-                        enabled = app.userProtected,
-                        interaction = lockInteraction,
-                        onClick = { onToggleKeepSafe(app.packageName) },
-                    )
-                    .semantics {
-                        contentDescription = if (app.userProtected) {
-                            "Unprotect ${app.label}"
-                        } else {
-                            "Protected — ${app.label}"
-                        }
-                    },
+                    .semantics { contentDescription = "Protected — ${app.label}" },
                 contentAlignment = Alignment.Center,
             ) {
-                KillerIcons.Draw(
-                    KillerIcons.Lock, 20,
-                    if (app.userProtected) KillerColors.Mint else KillerColors.TextSecondary,
-                )
+                KillerIcons.Draw(KillerIcons.Lock, 20, KillerColors.TextSecondary)
             }
         } else {
-            // Slice 16 (R18): an unprotected row shows an OPEN padlock in
-            // grey — it reads as "not protected, tap to protect", never as
-            // "already locked".
-            Box(
-                modifier = Modifier
-                    .size(KillerDimens.MinTapTarget)
-                    .then(lockScale)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(KillerColors.Surface2)
-                    .clickableNoRipple(enabled = true, interaction = lockInteraction, onClick = { onToggleKeepSafe(app.packageName) })
-                    .semantics { contentDescription = "Protect ${app.label}" },
-                contentAlignment = Alignment.Center,
-            ) {
-                KillerIcons.Draw(KillerIcons.LockOpen, 20, KillerColors.TextSecondary)
-            }
-
-            Spacer(Modifier.size(8.dp))
-
             // One big X in a soft circle. No swipe, no long-press, no checkbox.
             Box(
                 modifier = Modifier

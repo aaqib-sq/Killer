@@ -54,17 +54,13 @@ data class HomeApp(
     val label: String,
     val runningMinutes: Long,
     val keepReason: KeepReason?,
-    /** Slice 14 (R16): system apps are never bulk-closed, only single-X. */
-    val isSystem: Boolean = false,
-    /** Slice 14 (R12): protected by the user's own tap on the row's lock. */
-    val userProtected: Boolean = false,
 ) {
     val isKept: Boolean get() = keepReason != null
 
     /**
-     * Slice 14 (R14): "N min this week", no "Detected". A kept row leads
-     * with its reason ("Core app" / "Kept safe"); a row with no minutes and
-     * no reason shows nothing rather than an invented label.
+     * Slice 14 (R14): "N min this week", no "Detected". A kept (core) row
+     * leads with its reason ("Core app"); a row with no minutes and no
+     * reason shows nothing rather than an invented label.
      */
     fun detail(): String {
         val minutes = if (runningMinutes > 0) "$runningMinutes min this week" else null
@@ -77,8 +73,8 @@ data class HomeApp(
     }
 }
 
-/** Slice 14 (R16, F3): only these apps can ever enter a bulk queue (Close All / Close selected). System apps close one by one with the X; kept apps never close. */
-fun bulkClosable(app: HomeApp): Boolean = !app.isKept && !app.isSystem
+/** Slice 17: bulk close is back to pre-Slice-14 — every non-core app is bulk-closable. Only core-kept apps never enter a bulk queue. */
+fun bulkClosable(app: HomeApp): Boolean = !app.isKept
 
 data class KillerUiState(
     val screen: Screen = Screen.Home,
@@ -118,7 +114,7 @@ data class KillerUiState(
     val pendingKept: List<HomeApp> = emptyList(),
 ) {
     val count: Int get() = apps.size
-    /** Slice 14 (R16, F3): Close All's queue and its button count are this one list — system apps and kept apps can never enter it. */
+    /** Slice 17: Close All's queue and its button count are this one list — only core-kept apps can never enter it. */
     val closable: List<HomeApp> get() = apps.filter(::bulkClosable)
     val keptRows: List<HomeApp> get() = apps.filter { it.isKept }
     val visibleApps: List<HomeApp> get() = when (tab) {
@@ -162,10 +158,6 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         refreshPermissions()
-        // Slice 14 (R12, F1): seed the alarm clock + phone as protected
-        // BEFORE the first list is built — synchronously, so Close All can
-        // never run before the persisted list exists.
-        dev.killer.engine.UserKeepSafe.ensureSeeded(context)
         loadApps()
     }
 
@@ -288,9 +280,6 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                         label = info.label,
                         runningMinutes = minutes[info.packageName] ?: 0L,
                         keepReason = reason,
-                        isSystem = info.isSystem,
-                        // Slice 14 (R12): only the user's own tap protects; core/launcher rows carry KillerItself above.
-                        userProtected = reason == KeepReason.UserProtected,
                     )
                 }
                 // Slice 16 (J): locked/protected apps sort LAST, not top.
@@ -301,7 +290,7 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                 Triple(running, other, core)
             }
             _state.update { it.copy(apps = rows.first, otherApps = rows.second, coreApps = rows.third, loading = false, refreshing = false,
-                // Slice 14 (R16): a selection can only ever hold bulk-closable apps — a system app must never sit in "Close selected • N".
+                // A selection can only ever hold bulk-closable apps.
                 selectedRunning = it.selectedRunning.intersect(rows.first.filter(::bulkClosable).map { row -> row.packageName }.toSet())) }
         }
     }
@@ -344,25 +333,8 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setQuery(query: String) = _state.update { it.copy(query = query) }
 
-    /**
-     * Slice 14 (R12): tap the lock on a row toggles that app's protection.
-     * The choice persists (reboot-safe); the list reloads so the row flips
-     * to locked/unlocked at once. Core apps have no toggle and are refused
-     * here as well — the lock on a core row is never tappable.
-     */
-    fun toggleKeepSafe(packageName: String) {
-        if (AppCategories.isCore(packageName)) return
-        viewModelScope.launch {
-            val nowProtected = withContext(Dispatchers.IO) {
-                dev.killer.engine.UserKeepSafe.toggleUserProtected(context, packageName)
-            }
-            showToast(if (nowProtected) "Kept safe — Killer won't close it." else "Removed from Keep Safe.", success = true)
-            loadApps()
-        }
-    }
-
     fun toggleRunning(packageName: String) = _state.update {
-        // Slice 14 (R16): a system app can never be selected for bulk close — its checkbox is not shown at all.
+        // A kept (core) app can never be selected — it has no checkbox.
         val app = it.apps.find { row -> row.packageName == packageName }
         if (app == null || !bulkClosable(app)) it else it.copy(
             selectedRunning = if (packageName in it.selectedRunning) it.selectedRunning - packageName else it.selectedRunning + packageName,

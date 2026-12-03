@@ -27,23 +27,20 @@ object KeepSafe {
      * Only Killer itself and the extracted engine's core blocklist are ever
      * kept; every other app returns null and is closable.
      *
-     * Slice 14 (R12): the user's own Keep Safe list joins the core rule.
-     * A user-protected app is never closed, on either path.
+     * Slice 17 (2026-12-03, his device verdict): the user's own Keep Safe
+     * list is REMOVED — the lock got in his way and Select All only ticked
+     * 11 apps. There is no user protection any more; he saves an app
+     * himself by unchecking it.
      */
     fun reasonToKeep(context: Context, packageName: String): KeepReason? {
         if (packageName == context.packageName) return KeepReason.KillerItself
         // The extracted engine's blocklist is absolute: a core package is never closed.
         if (AppCategories.isCore(packageName)) return KeepReason.KillerItself
-        // Slice 14: the user's own list, persisted across reboots.
-        if (UserKeepSafe.isUserProtected(context, packageName)) return KeepReason.UserProtected
         return null
     }
 }
 
-/** The Keep Safe reasons. Only the core rule survives Slice 7; Slice 14 adds the user's own list. */
+/** The Keep Safe reasons. Only the core rule survives Slice 7. */
 enum class KeepReason(val label: String) {
     KillerItself("Core app"),
-
-    /** Slice 14: protected by the user's own tap on the row's lock. */
-    UserProtected("Kept safe"),
 }

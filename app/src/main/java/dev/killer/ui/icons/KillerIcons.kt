@@ -67,17 +67,6 @@ object KillerIcons {
         "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z",
     )
 
-    /**
-     * `LockOpen` — Slice 16 (R18): an unprotected row shows an OPEN shackle,
-     * never the closed glyph in grey. Lucide "lock-open": the shackle stops
-     * short of the body, so at a glance it reads "not protected yet".
-     */
-    val LockOpen: ImageVector = lucide(
-        "LockOpen",
-        "M7 11V7a5 5 0 0 1 9.9-1",
-        "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z",
-    )
-
     /** `Check` — mint check for Done and for enabled permissions. */
     val Check: ImageVector = lucide("Check", "M20 6 9 17l-5-5")
 

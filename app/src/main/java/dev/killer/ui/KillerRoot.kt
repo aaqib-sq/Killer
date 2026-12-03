@@ -140,8 +140,6 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                         onTab = viewModel::setTab,
                         onCloseOne = viewModel::closeOne,
                         onCloseAll = viewModel::closeAll,
-                        // Slice 14 (R12): the row's lock toggles Keep Safe.
-                        onToggleKeepSafe = viewModel::toggleKeepSafe,
                         // Slice 13: the fast-close card needs the same state
                         // the Permissions screen already shows.
                         shizukuStatus = state.shizukuStatus,
