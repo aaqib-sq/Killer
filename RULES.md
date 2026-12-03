@@ -71,5 +71,8 @@ Select-all/Deselect-all + Refresh row tabs ke saath `stickyHeader` mein pinned r
 ## R19 — 6-jaancha UI dhancha (Slice 16, Claude ka framework)
 Har screen har badlav ke baad in 6 se jaanchi jayegi: **Sach** (shabd wahi jo app karta hai) / **Padhna** (size, contrast, kuch kata to nahi) / **Tap** (≥56dp, alag-alag, label wahi jo hota hai) / **Fit** (keyboard, sabse bada font, chhoti screen) / **Look** (gol kone, laal/mint, bade button, sirf dark) / **Shabd** (gair-technical aadmi samjhe). Har situation par: Permissions (pehli baar / aadhi / poori), Home (3 tabs, loading, khali, search + keyboard), Shizuku card (3 states), Closing (tez/dheema, Done ke 3 haal), dialogs + toast, sabse bada font.
 
+## R20 — Slow-path timer budget (Slice 18)
+Slow (Settings/Accessibility) path ke timer sirf itne hain — **poll 50ms, first-attempt timeout 2000ms, dialog wait 1000ms, post-confirm delay 150ms, verify budget 500ms (5 x 100ms), inter-app delay 100ms** (constants `SLOW_PATH_*` in `AppKillerEngine.kt`; test `SlowPathTimersTest`). Best case mein ~25–30% ki bachat — Shizuku jitna tez kabhi nahi, kyunki Settings ka page system kholta hai. **In timers ko aur chhota karne se pehle device par check lazmi; label guard (§5.2, shared 4+ letter word), second attempt (API 33+ par 2), aur FLAG_STOPPED verify KABHI nahi hatana** — trim sirf waqt ka hai, suraksha ka nahi.
+
 ## Slice 17 — User Keep Safe REMOVED (2026-12-03, his device verdict)
 User Keep Safe (lock) POORA hata diya — taala uske raste mein aa raha tha aur Select All sirf 11 apps tick karta tha. Bulk close = saare non-core apps; woh kisi app ko khud uncheck karke bachata hai. User lock kabhi dobara mat lagana — sirf uske saaf hukm par. (R12 aur R18 hata diye; R16 ka system-skip hissa revert.)
