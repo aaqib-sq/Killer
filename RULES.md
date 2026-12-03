@@ -76,3 +76,6 @@ Slow (Settings/Accessibility) path ke timer sirf itne hain — **poll 50ms, firs
 
 ## Slice 17 — User Keep Safe REMOVED (2026-12-03, his device verdict)
 User Keep Safe (lock) POORA hata diya — taala uske raste mein aa raha tha aur Select All sirf 11 apps tick karta tha. Bulk close = saare non-core apps; woh kisi app ko khud uncheck karke bachata hai. User lock kabhi dobara mat lagana — sirf uske saaf hukm par. (R12 aur R18 hata diye; R16 ka system-skip hissa revert.)
+
+## Slice 19 — Bluetooth, NFC, Google ext.services core list se hataye (2026-12-03, his order)
+Safe-list audit (2026-12-03) mein ye 3 debatable nikle the — rokne se koi bada nuksaan nahi, aur battery bhi khate hain. Uske hukm par (`"Ye teeno bhi daal do"`) inhe `CORE_PACKAGES` se hata diya — ab ye aam apps ki tarah closable hain. Baaki 30 core entries genuinely zaroori hain, unhe chheda nahi. **Asar (delivery mein chetavni lazmi):** bulk Close All ab in 3 ko bhi band kar sakta hai — Bluetooth band hoga to earbuds/watch disconnect honge; NFC band hoga to tap-payment us waqt nahi chalega.

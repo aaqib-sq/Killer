@@ -40,12 +40,9 @@ class AppCategoriesTest {
             "com.android.launcher3",
             "com.google.android.apps.nexuslauncher",
             "com.sec.android.app.launcher",
-            "com.android.bluetooth",
-            "com.android.nfc",
             "com.android.keychain",
             "com.android.providers.settings",
             "com.android.shell",
-            "com.google.android.ext.services",
             "com.android.networkstack",
             "com.google.android.networkstack",
             "com.samsung.android.incallui",
@@ -70,12 +67,39 @@ class AppCategoriesTest {
             "com.samsung.android.dialer",
             "com.google.android.apps.recorder",
             "com.google.android.dialer",
+            // Slice 19 (2026-12-03): Bluetooth, NFC, Google ext.services
+            // core list se hataye gaye — ab aam apps ki tarah closable hain.
+            "com.android.bluetooth",
+            "com.android.nfc",
+            "com.google.android.ext.services",
         )
 
         for (pkg in nonCore) {
             assertFalse("Non-core app $pkg must not be CORE", AppCategories.isCore(pkg))
             assertTrue("Non-core app $pkg must be killable", AppCategories.isKillable(pkg))
             assertEquals("Expected category UNKNOWN for $pkg", AppCategory.UNKNOWN, AppCategories.categoryFor(pkg))
+        }
+    }
+
+    @Test
+    fun testSlice19RemovedPackagesAreKillable() {
+        // Slice 19 (2026-12-03, user ka order): Bluetooth, NFC aur Google
+        // ext.services CORE_PACKAGES se hataye gaye — rokne se koi bada
+        // nuksaan nahi, aur battery bhi khate hain. Ab ye aam apps ki tarah
+        // closable hain: bulk Close All inhe bhi band kar sakta hai.
+        // Ye test pin karta hai ki teeno core NAHI rahe — aur dynamic
+        // patterns (isCore ke endsWith rules) bhi inhe core na banayein.
+        val removed = listOf(
+            "com.android.bluetooth",
+            "com.android.nfc",
+            "com.google.android.ext.services",
+        )
+
+        for (pkg in removed) {
+            assertFalse("Slice 19: $pkg must NOT be CORE", AppCategories.isCore(pkg))
+            assertTrue("Slice 19: $pkg must be killable", AppCategories.isKillable(pkg))
+            assertEquals("Slice 19: $pkg category must be UNKNOWN", AppCategory.UNKNOWN, AppCategories.categoryFor(pkg))
+            assertFalse("Slice 19: $pkg must NOT be in CORE_PACKAGES", AppCategories.CORE_PACKAGES.contains(pkg))
         }
     }
 
