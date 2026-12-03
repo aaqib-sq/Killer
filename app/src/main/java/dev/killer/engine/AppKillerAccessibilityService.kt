@@ -3,14 +3,13 @@ package dev.killer.engine
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import java.util.Collections
 import java.util.HashSet
 import java.util.LinkedHashSet
 
 /**
- * Accessibility service for TRMX App Killer.
+ * Accessibility service for Killer.
  *
  * Privacy guarantee:
  * STRICTLY ON-DEVICE ONLY. Accessibility events and observed foreground packages are processed
@@ -112,12 +111,11 @@ class AppKillerAccessibilityService : AccessibilityService() {
                     if (!rootPkg.isNullOrEmpty() && !AppCategories.isCore(rootPkg)) {
                         recordObservedPackage(context, rootPkg)
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                        inst.windows?.forEach { win ->
-                            val p = win.root?.packageName?.toString()?.trim()
-                            if (!p.isNullOrEmpty() && !AppCategories.isCore(p)) {
-                                recordObservedPackage(context, p)
-                            }
+                    // minSdk 33: API 21+ is guaranteed, so the windows list is always available.
+                    inst.windows?.forEach { win ->
+                        val p = win.root?.packageName?.toString()?.trim()
+                        if (!p.isNullOrEmpty() && !AppCategories.isCore(p)) {
+                            recordObservedPackage(context, p)
                         }
                     }
                 } catch (_: Exception) {

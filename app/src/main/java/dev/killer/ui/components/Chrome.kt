@@ -9,6 +9,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,7 +93,7 @@ fun DepthHalo(modifier: Modifier = Modifier) {
     )
 }
 
-/** Small pill used for "Setup" and "{n} running". Slice 10: glass — frosted white, floating above the content. */
+/** Small pill used for "Setup" and counts like "N to close". Slice 10: glass — frosted white, floating above the content. */
 @Composable
 fun Pill(
     text: String,
@@ -217,9 +219,9 @@ fun KillerCard(
     modifier: Modifier = Modifier,
     background: Color = KillerColors.Surface,
     borderColor: Color = KillerColors.Border,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    androidx.compose.foundation.layout.Column(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .shadow(

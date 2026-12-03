@@ -155,8 +155,8 @@ private class OverlayLifecycleOwner : LifecycleOwner, ViewModelStoreOwner, Saved
  *
  * The Closing screen is a normal in-app screen, so the Settings app that the
  * engine opens for each app covers it for the whole loop. This controller
- * draws the same progress (ring + % + current app + queue position + dots +
- * Cancel) as a full-screen opaque [WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY]
+ * draws the same progress (ring + % + current app + queue position + seek
+ * line + Cancel) as a full-screen opaque [WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY]
  * window that covers the whole display — status bar included — for the whole
  * closing loop, so the Settings screens opening underneath are never seen.
  *
@@ -397,7 +397,7 @@ class ClosingOverlayController(
 
 /**
  * The full-screen closing overlay: ring + % + current app + queue position +
- * dots + Cancel, on the opaque app background. It covers the whole display
+ * seek line + Cancel, on the opaque app background. It covers the whole display
  * so the Settings screens the engine opens are never visible while closing.
  * Same tokens and same running layout as the in-app Closing screen.
  */
@@ -487,7 +487,7 @@ private fun OverlayCard(ui: OverlayUiState, onCancel: () -> Unit) {
 }
 
 /**
- * Seek line (Slice 7 — replaces the dots): a full-width track with a Coral
+ * Seek line (Slice 7 — replaces the dots): a full-width track with an Accent
  * fill proportional to the ring progress, like a video seek bar. The queue
  * position stays as the "App X of Y" text above it.
  */
@@ -510,7 +510,7 @@ private fun OverlaySeekLine(progress: Float) {
     }
 }
 
-/** Coral ring, same geometry as the Closing screen's ring (220dp, 14dp stroke). */
+/** Accent ring, same geometry as the Closing screen's ring (220dp, 14dp stroke). */
 @Composable
 private fun OverlayRing(progress: Float) {
     Canvas(modifier = Modifier.size(KillerDimens.RingSize)) {

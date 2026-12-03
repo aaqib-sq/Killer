@@ -93,4 +93,14 @@ class DoneSummaryTest {
         assertEquals(DoneState.Partial, doneStateOf(1, 3))
         assertEquals(DoneState.None, doneStateOf(0, 3))
     }
+
+    @Test
+    fun doneTitleOfIsTheOneTitleWording() {
+        // Slice 20: the Done screen and the summary share this one function,
+        // so the wording can never drift apart again.
+        assertEquals("Done.", doneTitleOf(2, 2))
+        assertEquals("Closed 2 of 4", doneTitleOf(2, 4))
+        assertEquals("Couldn't close them", doneTitleOf(0, 3))
+        assertEquals(doneTitleOf(2, 4), DoneSummary(closed = 2, alreadyStopped = 0, skipped = 1, total = 4).title())
+    }
 }

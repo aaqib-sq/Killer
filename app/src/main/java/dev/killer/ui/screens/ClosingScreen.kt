@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.killer.engine.DoneState
 import dev.killer.engine.doneStateOf
+import dev.killer.engine.doneTitleOf
 import dev.killer.engine.pluralize
 import dev.killer.ui.ClosingPhase
 import dev.killer.ui.components.DepthHalo
@@ -78,11 +79,9 @@ fun ClosingScreen(
     // closed is mint "Done.", partial is amber "Closed X of Y", none is
     // "Couldn't close them". The ring and the centre icon follow the state.
     val doneState = doneStateOf(closedCount, total)
-    val doneTitle = when (doneState) {
-        DoneState.All -> "Done."
-        DoneState.Partial -> "Closed $closedCount of $total"
-        DoneState.None -> "Couldn't close them"
-    }
+    // Slice 20: the Done title lives in one place (doneTitleOf) — the screen
+    // and the summary can never drift apart again.
+    val doneTitle = doneTitleOf(closedCount, total)
     val doneColor = when (doneState) {
         DoneState.All -> KillerColors.Mint
         DoneState.Partial -> KillerColors.Amber
@@ -143,7 +142,9 @@ fun ClosingScreen(
             ProgressRing(progress = if (done) 1f else animated, ringColor = if (done) doneColor else KillerColors.Accent)
 
             if (done) {
-                // Explicit receiver: this Box is not a ColumnScope.
+                // Explicit receiver: this Box is not a ColumnScope — the
+                // fully-qualified call is load-bearing (Slice 20: the plain
+                // name does NOT compile here), not a style choice.
                 androidx.compose.animation.AnimatedVisibility(
                     visible = true,
                     enter = fadeIn(tween(KillerMotion.STANDARD_MS)) +

@@ -1,6 +1,7 @@
 package dev.killer.ui
 
 import android.app.Application
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -40,7 +41,7 @@ enum class Screen { Permissions, Home, Closing }
 
 /** Slice 14: Core → "Protected", Other → "System apps" (Claude review mistake 4). Slice 16 (O): Running → "Recent" — the list is apps used recently, not live "running" apps. The label is what the tab shows. */
 enum class AppTab(val label: String) {
-    Running("Recent"),
+    Recent("Recent"),
     SystemApps("System apps"),
     Protected("Protected"),
 }
@@ -87,7 +88,7 @@ data class KillerUiState(
     val apps: List<HomeApp> = emptyList(),
     val otherApps: List<HomeApp> = emptyList(),
     val coreApps: List<HomeApp> = emptyList(),
-    val tab: AppTab = AppTab.Running,
+    val tab: AppTab = AppTab.Recent,
     val loading: Boolean = true,
     val phase: ClosingPhase = ClosingPhase.Idle,
     val closingLabel: String = "",
@@ -100,7 +101,7 @@ data class KillerUiState(
     val skippedDetails: List<String> = emptyList(),
     /** Slice 14 (R14): true when Shizuku was Ready at the start of this run, so the fast path was used and no Settings screens appeared. */
     val fastPath: Boolean = false,
-    /** True when the progress overlay window was actually shown for this run. False means closing fell back to the in-app screen (usually the overlay permission is off on this install) — the Done screen says so. */
+    /** The current toast message, if any — shown briefly at the bottom of the screen. */
     val toast: String? = null,
     /** Slice 16 (C): a toast wears ✓ only when the action succeeded. */
     val toastSuccess: Boolean = false,
@@ -109,16 +110,15 @@ data class KillerUiState(
     /** Slice 16 (G): a refresh is in flight — the Refresh button says so. */
     val refreshing: Boolean = false,
     val query: String = "",
-    val selectedRunning: Set<String> = emptySet(),
+    val selectedRecent: Set<String> = emptySet(),
     val pendingTargets: List<HomeApp> = emptyList(),
     val pendingKept: List<HomeApp> = emptyList(),
 ) {
-    val count: Int get() = apps.size
     /** Slice 17: Close All's queue and its button count are this one list — only core-kept apps can never enter it. */
     val closable: List<HomeApp> get() = apps.filter(::bulkClosable)
     val keptRows: List<HomeApp> get() = apps.filter { it.isKept }
     val visibleApps: List<HomeApp> get() = when (tab) {
-        AppTab.Running -> apps
+        AppTab.Recent -> apps
         AppTab.SystemApps -> otherApps
         AppTab.Protected -> coreApps
     }
@@ -283,15 +283,15 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
                 // Slice 16 (J): locked/protected apps sort LAST, not top.
-                val running = installed.filter { AppCategories.isRunning(it) && !isLauncher(it.packageName) }
+                val recent = installed.filter { AppCategories.isRunning(it) && !isLauncher(it.packageName) }
                     .map(::row).sortedWith(compareBy<HomeApp> { it.isKept }.thenBy { it.label.lowercase() })
-                val other = installed.filter { AppCategories.belongsToOtherTab(it) && !isLauncher(it.packageName) }.map(::row)
+                val other = installed.filter { AppCategories.belongsToSystemTab(it) && !isLauncher(it.packageName) }.map(::row)
                 val core = installed.filter { it.packageName != context.packageName && (AppCategories.isCore(it.packageName) || isLauncher(it.packageName)) }.map(::row)
-                Triple(running, other, core)
+                Triple(recent, other, core)
             }
             _state.update { it.copy(apps = rows.first, otherApps = rows.second, coreApps = rows.third, loading = false, refreshing = false,
                 // A selection can only ever hold bulk-closable apps.
-                selectedRunning = it.selectedRunning.intersect(rows.first.filter(::bulkClosable).map { row -> row.packageName }.toSet())) }
+                selectedRecent = it.selectedRecent.intersect(rows.first.filter(::bulkClosable).map { row -> row.packageName }.toSet())) }
         }
     }
 
@@ -305,11 +305,11 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
     private fun foregroundMinutes(): Map<String, Long> {
         if (!AppKillerEngine.hasUsageAccessPermission(context)) return emptyMap()
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE)
-            as? android.app.usage.UsageStatsManager ?: return emptyMap()
+            as? UsageStatsManager ?: return emptyMap()
         val now = System.currentTimeMillis()
         return try {
             val stats = usm.queryUsageStats(
-                android.app.usage.UsageStatsManager.INTERVAL_BEST,
+                UsageStatsManager.INTERVAL_BEST,
                 now - AppKillerEngine.USAGE_STATS_WINDOW_MS,
                 now,
             ) ?: return emptyMap()
@@ -327,24 +327,24 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun goHome() {
-        _state.update { it.copy(screen = if (it.usageAccess && it.accessibility) Screen.Home else Screen.Permissions, phase = ClosingPhase.Idle, tab = AppTab.Running) }
+        _state.update { it.copy(screen = if (it.usageAccess && it.accessibility) Screen.Home else Screen.Permissions, phase = ClosingPhase.Idle, tab = AppTab.Recent) }
         loadApps()
     }
 
     fun setQuery(query: String) = _state.update { it.copy(query = query) }
 
-    fun toggleRunning(packageName: String) = _state.update {
+    fun toggleRecent(packageName: String) = _state.update {
         // A kept (core) app can never be selected — it has no checkbox.
         val app = it.apps.find { row -> row.packageName == packageName }
         if (app == null || !bulkClosable(app)) it else it.copy(
-            selectedRunning = if (packageName in it.selectedRunning) it.selectedRunning - packageName else it.selectedRunning + packageName,
+            selectedRecent = if (packageName in it.selectedRecent) it.selectedRecent - packageName else it.selectedRecent + packageName,
         )
     }
-    fun selectRunning() = _state.update { it.copy(selectedRunning = it.apps.filter(::bulkClosable).map { row -> row.packageName }.toSet()) }
-    fun clearRunning() = _state.update { it.copy(selectedRunning = emptySet()) }
-    fun closeSelectedRunning() {
+    fun selectRecent() = _state.update { it.copy(selectedRecent = it.apps.filter(::bulkClosable).map { row -> row.packageName }.toSet()) }
+    fun clearRecent() = _state.update { it.copy(selectedRecent = emptySet()) }
+    fun closeSelectedRecent() {
         val s = _state.value
-        startClosing(s.apps.filter { it.packageName in s.selectedRunning && bulkClosable(it) }, s.keptRows)
+        startClosing(s.apps.filter { it.packageName in s.selectedRecent && bulkClosable(it) }, s.keptRows)
     }
     fun setTab(tab: AppTab) = _state.update { it.copy(tab = tab) }
 
@@ -465,7 +465,7 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         phase = ClosingPhase.Done,
-                        selectedRunning = emptySet(),
+                        selectedRecent = emptySet(),
                         ringProgress = 1f,
                         closedCount = summary.closed,
                         skippedCount = summary.skipped,

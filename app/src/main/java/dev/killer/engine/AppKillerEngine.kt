@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
@@ -41,7 +40,7 @@ data class KillReport(
 )
 
 /**
- * Core engine for TRMX App Killer.
+ * Core engine for Killer.
  *
  * Privacy & Security Guarantee:
  * STRICTLY ON-DEVICE ONLY. All UsageStats, Accessibility observations, and package metadata
@@ -95,12 +94,7 @@ object AppKillerEngine {
         isPackageStoppedOverride?.let { return it(packageName) }
         return try {
             val pm = context.packageManager
-            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0L))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getApplicationInfo(packageName, 0)
-            }
+            val appInfo = pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0L))
             isStopped(appInfo)
         } catch (_: Exception) {
             false
@@ -167,20 +161,12 @@ object AppKillerEngine {
     fun hasUsageAccessPermission(context: Context): Boolean {
         return try {
             val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                appOps.unsafeCheckOpNoThrow(
-                    AppOpsManager.OPSTR_GET_USAGE_STATS,
-                    Process.myUid(),
-                    context.packageName,
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                appOps.checkOpNoThrow(
-                    AppOpsManager.OPSTR_GET_USAGE_STATS,
-                    Process.myUid(),
-                    context.packageName,
-                )
-            }
+            // minSdk 33: API 29+ is guaranteed, so the Q-era unsafe check is the only path.
+            val mode = appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName,
+            )
             mode == AppOpsManager.MODE_ALLOWED
         } catch (_: Exception) {
             false
@@ -230,7 +216,7 @@ object AppKillerEngine {
                 if (trimmed.isEmpty() || AppCategories.isCore(trimmed)) continue
 
                 val lastUsed = usage.lastTimeUsed
-                val lastVisible = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) usage.lastTimeVisible else 0L
+                val lastVisible = usage.lastTimeVisible
                 val mostRecent = maxOf(lastUsed, lastVisible)
 
                 if (mostRecent >= startTime) {
@@ -260,7 +246,7 @@ object AppKillerEngine {
     /**
      * Determines active running packages using a union of two on-device signals:
      * 1. Window events observed by AppKillerAccessibilityService (persisted locally across screen-off).
-     * 2. Recent usage stats within the 24-hour window (UsageStatsManager).
+     * 2. Recent usage stats within the 7-day window (UsageStatsManager).
      *
      * Core packages are strictly excluded.
      */
@@ -270,7 +256,7 @@ object AppKillerEngine {
         // Signal 1: Accessibility service observed foreground packages
         active.addAll(AppKillerAccessibilityService.getObservedPackages(context))
 
-        // Signal 2: UsageStats recent activity (24-hour window)
+        // Signal 2: UsageStats recent activity (7-day window)
         active.addAll(getActivePackagesFromUsageStats(context, USAGE_STATS_WINDOW_MS))
 
         // Fallback: ActivityManager running processes (for older Android / emulators)
@@ -303,18 +289,10 @@ object AppKillerEngine {
         return active
     }
 
-    fun getRunningPackages(context: Context, installedPackages: Set<String>? = null): Set<String> {
-        return getActivePackages(context, installedPackages)
-    }
-
     fun loadInstalledApps(context: Context): List<AppInfo> {
         val pm = context.packageManager
-        val packages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0L))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.getInstalledPackages(0)
-        }
+        // minSdk 33: API 33+ is guaranteed, so the Tiramisu call is the only path.
+        val packages = pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0L))
 
         val installedSet = packages.mapNotNull { it.packageName }.toSet()
         // Prune any uninstalled packages from accessibility cache
@@ -326,8 +304,6 @@ object AppKillerEngine {
         for (pkgInfo in packages) {
             val pkg = pkgInfo.packageName ?: continue
             val appInfo = pkgInfo.applicationInfo
-
-            val category = AppCategories.categoryFor(pkg)
 
             val label = try {
                 appInfo?.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() }
@@ -352,7 +328,6 @@ object AppKillerEngine {
                 AppInfo(
                     packageName = pkg,
                     label = label,
-                    category = category,
                     isSystem = isSystem,
                     isRunning = isRunning,
                     isStopped = isStopped,
@@ -732,8 +707,8 @@ object AppKillerEngine {
                     continue
                 }
 
-                // On Android 13+ (API 33+), allow 1 repeat-on-timeout (max 2 attempts) with 2000ms timeout each (Slice 18: tha 3500ms)
-                val maxAttempts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) 2 else 1
+                // minSdk 33 (Android 13+): allow 1 repeat-on-timeout (max 2 attempts) with 2000ms timeout each (Slice 18: tha 3500ms)
+                val maxAttempts = 2
                 var attempt = 0
                 var forceStopFound = false
                 var forceStopClicked = false

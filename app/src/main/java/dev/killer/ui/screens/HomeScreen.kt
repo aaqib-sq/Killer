@@ -1,9 +1,9 @@
 package dev.killer.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,11 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +33,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -53,7 +56,6 @@ import dev.killer.ui.components.tapScale
 import dev.killer.ui.icons.KillerIcons
 import dev.killer.ui.theme.KillerColors
 import dev.killer.ui.theme.KillerDimens
-import dev.killer.ui.theme.KillerMotion
 import dev.killer.ui.theme.KillerType
 
 /**
@@ -77,15 +79,15 @@ fun HomeScreen(
     apps: List<HomeApp>,
     query: String,
     onQuery: (String) -> Unit,
-    selectedRunning: Set<String>,
-    onToggleRunning: (String) -> Unit,
-    onSelectRunning: () -> Unit,
-    onClearRunning: () -> Unit,
-    onCloseSelectedRunning: () -> Unit,
+    selectedRecent: Set<String>,
+    onToggleRecent: (String) -> Unit,
+    onSelectRecent: () -> Unit,
+    onClearRecent: () -> Unit,
+    onCloseSelectedRecent: () -> Unit,
     onRefresh: () -> Unit,
     /** Slice 16 (G): a refresh is in flight — the Refresh button says so. */
     refreshing: Boolean,
-    runningCount: Int,
+    recentCount: Int,
     closableCount: Int,
     loading: Boolean,
     tab: AppTab,
@@ -125,7 +127,7 @@ fun HomeScreen(
                         trailingPill = if (shizukuStatus == ShizukuStatus.Ready) {
                             "⚡ Fast close on"
                         } else {
-                            "$runningCount to close"
+                            "$recentCount to close"
                         },
                         markSize = 32,
                         wordmarkSize = 19,
@@ -135,7 +137,7 @@ fun HomeScreen(
 
                     Text(
                         text = when (tab) {
-                            AppTab.Running -> "$runningCount apps to close"
+                            AppTab.Recent -> "$recentCount apps to close"
                             AppTab.SystemApps -> "System apps"
                             AppTab.Protected -> "Protected"
                         },
@@ -151,7 +153,7 @@ fun HomeScreen(
                     Text(
                         text = when (tab) {
                             // Slice 16 (O): the list is apps used recently, not live "running" apps.
-                            AppTab.Running -> "Apps you used recently. Tap ✕ to close one, or close them all at once."
+                            AppTab.Recent -> "Apps you used recently. Tap ✕ to close one, or close them all at once."
                             AppTab.SystemApps -> "System apps that aren't active right now."
                             AppTab.Protected -> "These stay open to keep your phone safe."
                         },
@@ -175,7 +177,7 @@ fun HomeScreen(
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AppTab.entries.forEach { option ->
-                            val interaction = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                            val interaction = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
                                     .height(KillerDimens.MinTapTarget)
@@ -203,21 +205,21 @@ fun HomeScreen(
                     ) {
                         val (selectScale, selectInteraction) = tapScale()
                         val (refreshScale, refreshInteraction) = tapScale()
-                        if (tab == AppTab.Running) {
+                        if (tab == AppTab.Recent) {
                             Box(
                                 modifier = Modifier
                                     .height(KillerDimens.MinTapTarget)
                                     .then(selectScale)
                                     .clip(RoundedCornerShape(20.dp))
                                     .clickableNoRipple(true, selectInteraction) {
-                                        if (selectedRunning.isNotEmpty()) onClearRunning() else onSelectRunning()
+                                        if (selectedRecent.isNotEmpty()) onClearRecent() else onSelectRecent()
                                     }
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = if (selectedRunning.isNotEmpty()) {
-                                        "Deselect all • ${selectedRunning.size}"
+                                    text = if (selectedRecent.isNotEmpty()) {
+                                        "Deselect all • ${selectedRecent.size}"
                                     } else {
                                         "Select all • $closableCount"
                                     },
@@ -300,7 +302,7 @@ fun HomeScreen(
                         }
                     }
                 }
-            } else if (apps.isEmpty() && tab == AppTab.Running && query.isBlank()) {
+            } else if (apps.isEmpty() && tab == AppTab.Recent && query.isBlank()) {
                 item {
                     Box(modifier = Modifier.fillParentMaxHeight(0.6f)) {
                         EmptyState()
@@ -346,12 +348,12 @@ fun HomeScreen(
                     AppCard(
                         app = app,
                         onClose = { onCloseOne(app) },
-                        selected = tab == AppTab.Running && app.packageName in selectedRunning,
+                        selected = tab == AppTab.Recent && app.packageName in selectedRecent,
                         // Slice 17: every non-core row on the Recent tab gets
                         // a checkbox — system apps included. Uncheck = stays
                         // for this run; that is how he saves an app now.
-                        onSelect = if (tab == AppTab.Running && bulkClosable(app)) {
-                            { onToggleRunning(app.packageName) }
+                        onSelect = if (tab == AppTab.Recent && bulkClosable(app)) {
+                            { onToggleRecent(app.packageName) }
                         } else null,
                     )
                 }
@@ -359,9 +361,9 @@ fun HomeScreen(
             }
         }
 
-        // Sticky, never scrolls away. Running tab only: the System apps tab
+        // Sticky, never scrolls away. Recent tab only: the System apps tab
         // has no bulk button and the Protected tab has nothing to close.
-        if (tab == AppTab.Running) {
+        if (tab == AppTab.Recent) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -386,9 +388,9 @@ fun HomeScreen(
                         )
                     }
                     PrimaryButton(
-                        label = if (selectedRunning.isNotEmpty()) "Close selected • ${selectedRunning.size}" else "Close All • $closableCount",
-                        enabled = !loading && (selectedRunning.isNotEmpty() || closableCount > 0),
-                        onClick = if (selectedRunning.isNotEmpty()) onCloseSelectedRunning else onCloseAll,
+                        label = if (selectedRecent.isNotEmpty()) "Close selected • ${selectedRecent.size}" else "Close All • $closableCount",
+                        enabled = !loading && (selectedRecent.isNotEmpty() || closableCount > 0),
+                        onClick = if (selectedRecent.isNotEmpty()) onCloseSelectedRecent else onCloseAll,
                         height = KillerDimens.PrimaryButtonHeight.value.toInt(),
                     )
                 }
@@ -456,7 +458,7 @@ private fun AppCard(
         // Slice 16 (B): the checkbox is 56dp and sits clearly apart from
         // the X, so a tap never lands on the wrong one.
         if (onSelect != null) {
-            androidx.compose.material3.Checkbox(
+            Checkbox(
                 checked = selected,
                 onCheckedChange = { onSelect() },
                 modifier = Modifier.size(KillerDimens.MinTapTarget),
@@ -499,14 +501,14 @@ private fun AppCard(
 /** The real app icon when the system will give it to us, a stable monogram otherwise. */
 @Composable
 private fun AppIconTile(app: HomeApp) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val drawable = androidx.compose.runtime.remember(app.packageName) {
+    val context = LocalContext.current
+    val drawable = remember(app.packageName) {
         runCatching { context.packageManager.getApplicationIcon(app.packageName) }.getOrNull()
     }
-    val color = androidx.compose.runtime.remember(app.packageName) {
+    val color = remember(app.packageName) {
         // Deterministic, calm tile colour when no icon is available.
         val palette = listOf(0xFF1E1E20, 0xFF232326, 0xFF1A1A1D)
-        androidx.compose.ui.graphics.Color(palette[app.packageName.hashCode().mod(palette.size)])
+        Color(palette[app.packageName.hashCode().mod(palette.size)])
     }
 
     Box(
@@ -517,10 +519,10 @@ private fun AppIconTile(app: HomeApp) {
         contentAlignment = Alignment.Center,
     ) {
         if (drawable != null) {
-            androidx.compose.foundation.Image(
+            Image(
                 bitmap = drawable.toBitmap(104, 104).asImageBitmap(),
                 contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.size(44.dp),
             )
         } else {
@@ -544,22 +546,15 @@ private fun AppIconTile(app: HomeApp) {
  * Slice 16 (F): this card only renders when Shizuku is NOT ready. When it
  * is ready, the header pill says "⚡ Fast close on" and there is no card
  * at all — no big "On ✓" button that looks tappable but isn't.
+ *
+ * Slice 20: the Ready branches are gone — the card never renders in that
+ * state, so the button colours are constants, not animations.
  */
 @Composable
 private fun ShizukuHomeCard(
     status: ShizukuStatus,
     onEnableShizuku: () -> Unit,
 ) {
-    val buttonBackground by animateColorAsState(
-        targetValue = if (status == ShizukuStatus.Ready) KillerColors.Mint else KillerColors.ButtonFill,
-        animationSpec = tween(KillerMotion.STANDARD_MS),
-        label = "shizukuHomeButton",
-    )
-    val buttonTextColor by animateColorAsState(
-        targetValue = if (status == ShizukuStatus.Ready) KillerColors.Background else KillerColors.TextPrimary,
-        animationSpec = tween(KillerMotion.STANDARD_MS),
-        label = "shizukuHomeButtonText",
-    )
     val (scaleModifier, interaction) = tapScale()
 
     KillerCard {
@@ -590,10 +585,11 @@ private fun ShizukuHomeCard(
                 Text(
                     // Slice 14 (R14): "instant" is not true — the fast path is much faster, not instant.
                     // Slice 16 (F): NotRunning text and button say the same thing.
-                    text = when (status) {
-                        ShizukuStatus.Ready -> "Shizuku is on — closing is much faster."
-                        ShizukuStatus.NeedsPermission -> "Tap Enable — Shizuku asks once, then closing is much faster."
-                        ShizukuStatus.NotRunning -> "Shizuku isn't running — open Shizuku to start it."
+                    // Slice 20: only two states reach this card — Ready never does.
+                    text = if (status == ShizukuStatus.NeedsPermission) {
+                        "Tap Enable — Shizuku asks once, then closing is much faster."
+                    } else {
+                        "Shizuku isn't running — open Shizuku to start it."
                     },
                     color = KillerColors.TextSecondary,
                     fontSize = KillerType.BodySmall,
@@ -608,18 +604,15 @@ private fun ShizukuHomeCard(
                     .height(KillerDimens.MinTapTarget)
                     .then(scaleModifier)
                     .clip(RoundedCornerShape(KillerDimens.CardInnerRadius))
-                    .background(buttonBackground)
-                    .clickableNoRipple(enabled = status != ShizukuStatus.Ready, interaction = interaction, onClick = onEnableShizuku)
+                    .background(KillerColors.ButtonFill)
+                    .clickableNoRipple(enabled = true, interaction = interaction, onClick = onEnableShizuku)
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = when (status) {
-                        ShizukuStatus.Ready -> "On ✓"
-                        ShizukuStatus.NeedsPermission -> "Enable"
-                        ShizukuStatus.NotRunning -> "Open Shizuku"
-                    },
-                    color = buttonTextColor,
+                    // Slice 20: only two states reach this card — Ready never does.
+                    text = if (status == ShizukuStatus.NeedsPermission) "Enable" else "Open Shizuku",
+                    color = KillerColors.TextPrimary,
                     fontSize = KillerType.Button,
                     fontWeight = FontWeight.Bold,
                 )
