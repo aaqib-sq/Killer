@@ -96,7 +96,9 @@ class ShizukuForceStopTest {
             stopped = { false },
         )
         assertTrue(report.killed.isEmpty())
-        assertEquals(listOf("com.example.app1" to "Could not verify force stop"), report.skipped)
+        // Slice 14 (R16): the Shizuku call ran, yet the app is not stopped —
+        // it came back on its own. Say so, instead of "Could not verify".
+        assertEquals(listOf("com.example.app1" to "Restarted itself"), report.skipped)
         // The Settings path would fail the same verify — its timeouts are not burned.
         assertEquals(1, startActivityCalls)
     }

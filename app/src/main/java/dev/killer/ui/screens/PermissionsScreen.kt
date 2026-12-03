@@ -92,7 +92,8 @@ fun PermissionsScreen(
         Spacer(Modifier.height(12.dp))
 
         Text(
-            text = "We explain everything in plain words. Nothing runs in the background without you saying so.",
+            // Slice 14 (R14): the accessibility service watches which apps appear, in the background — the old line said nothing does.
+            text = "We explain everything in plain words. Killer only watches which apps you use — on your phone, only to build this list.",
             color = KillerColors.TextSecondary,
             fontSize = KillerType.Body,
             lineHeight = 24.sp,

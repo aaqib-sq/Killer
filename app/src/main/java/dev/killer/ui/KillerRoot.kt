@@ -28,6 +28,7 @@ import androidx.lifecycle.Lifecycle
 import dev.killer.ui.screens.ClosingScreen
 import dev.killer.ui.screens.HomeScreen
 import dev.killer.ui.screens.PermissionsScreen
+import dev.killer.engine.pluralize
 import dev.killer.ui.theme.KillerColors
 import dev.killer.ui.theme.KillerMotion
 import kotlinx.coroutines.delay
@@ -72,7 +73,8 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
     if (state.pendingTargets.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = viewModel::dismissConfirmation,
-            title = { Text("Force stop ${state.pendingTargets.size} apps?") },
+            // Slice 14 (R13): "Force stop 1 app?", never "1 apps?".
+            title = { Text("Force stop ${pluralize(state.pendingTargets.size, "app")}?") },
             text = { Text("Killer force-stops the selected apps — fast with Shizuku, or through Settings otherwise. You can cancel the queue.") },
             confirmButton = { TextButton(onClick = viewModel::confirmClosing) { Text("Continue") } },
             dismissButton = { TextButton(onClick = viewModel::dismissConfirmation) { Text("Cancel") } },
@@ -111,11 +113,6 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                         onSelectRunning = viewModel::selectRunning,
                         onClearRunning = viewModel::clearRunning,
                         onCloseSelectedRunning = viewModel::closeSelectedRunning,
-                        selectedOther = state.selectedOther,
-                        onToggleOther = viewModel::toggleOther,
-                        onSelectOther = viewModel::selectOther,
-                        onClearOther = viewModel::clearOther,
-                        onCloseSelected = viewModel::closeSelectedOther,
                         onRefresh = viewModel::loadApps,
                         runningCount = state.apps.size,
                         closableCount = state.closable.size,
@@ -124,6 +121,8 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                         onTab = viewModel::setTab,
                         onCloseOne = viewModel::closeOne,
                         onCloseAll = viewModel::closeAll,
+                        // Slice 14 (R12): the row's lock toggles Keep Safe.
+                        onToggleKeepSafe = viewModel::toggleKeepSafe,
                         // Slice 13: the fast-close card needs the same state
                         // the Permissions screen already shows.
                         shizukuStatus = state.shizukuStatus,
@@ -140,6 +139,8 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                         keptSafeCount = state.keptSafeCount,
                         skippedCount = state.skippedCount,
                         skippedDetails = state.skippedDetails,
+                        // Slice 14 (R14): the running line differs on the fast path — no Settings screens appear there.
+                        fastPath = state.fastPath,
                         onCancel = viewModel::cancelClosing,
                         onBackHome = viewModel::goHome,
                     )
