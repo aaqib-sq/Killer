@@ -169,7 +169,8 @@ fun PrimaryButton(
                 spotColor = KillerColors.Accent.copy(alpha = 0.45f),
             )
             .clip(RoundedCornerShape(KillerDimens.ButtonRadius))
-            .background(if (enabled) KillerColors.Accent else KillerColors.Surface2)
+            // Slice 16 (J): white text on this fill is ~4.9:1; Accent was ~3.7:1.
+            .background(if (enabled) KillerColors.ButtonFill else KillerColors.Surface2)
             .clickableNoRipple(enabled, interaction, onClick),
         contentAlignment = Alignment.Center,
     ) {

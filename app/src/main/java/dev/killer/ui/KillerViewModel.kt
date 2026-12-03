@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.killer.MainActivity
 import dev.killer.engine.AppCategories
 import dev.killer.engine.AppInfo
 import dev.killer.engine.AppKillerAccessibilityService
@@ -17,6 +18,8 @@ import dev.killer.engine.SHIZUKU_PACKAGE
 import dev.killer.engine.SHIZUKU_REQUEST_CODE
 import dev.killer.engine.ShizukuForceStopperImpl
 import dev.killer.engine.ShizukuStatus
+import dev.killer.engine.isFailureReason
+import dev.killer.engine.plainReason
 import dev.killer.engine.shizukuStatus
 import dev.killer.engine.summarizeKillReport
 import dev.killer.ui.overlay.ClosingOverlayController
@@ -35,9 +38,9 @@ import kotlinx.coroutines.withContext
 /** Exactly three screens. No nav library: three destinations and one back rule is less machinery than a graph. */
 enum class Screen { Permissions, Home, Closing }
 
-/** Slice 14: Core → "Protected", Other → "System apps" (Claude review mistake 4). The label is what the tab shows. */
+/** Slice 14: Core → "Protected", Other → "System apps" (Claude review mistake 4). Slice 16 (O): Running → "Recent" — the list is apps used recently, not live "running" apps. The label is what the tab shows. */
 enum class AppTab(val label: String) {
-    Running("Running"),
+    Running("Recent"),
     SystemApps("System apps"),
     Protected("Protected"),
 }
@@ -103,6 +106,12 @@ data class KillerUiState(
     val fastPath: Boolean = false,
     /** True when the progress overlay window was actually shown for this run. False means closing fell back to the in-app screen (usually the overlay permission is off on this install) — the Done screen says so. */
     val toast: String? = null,
+    /** Slice 16 (C): a toast wears ✓ only when the action succeeded. */
+    val toastSuccess: Boolean = false,
+    /** Slice 16 (L): the closing-cost line shows once, until the first run starts. */
+    val costLineSeen: Boolean = false,
+    /** Slice 16 (G): a refresh is in flight — the Refresh button says so. */
+    val refreshing: Boolean = false,
     val query: String = "",
     val selectedRunning: Set<String> = emptySet(),
     val pendingTargets: List<HomeApp> = emptyList(),
@@ -129,6 +138,9 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
 
     private var closeJob: Job? = null
     private var loadJob: Job? = null
+    // Slice 16 (D): once per session, by design — the user is asked once,
+    // then never nagged again in this run of the app. `confirmedInSession`
+    // is set on confirm and never reset until the process dies.
     private var confirmedInSession = false
 
     /**
@@ -142,7 +154,13 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     init {
-        _state.update { it.copy(screen = startScreen()) }
+        _state.update {
+            it.copy(
+                screen = startScreen(),
+                // Slice 16 (L): the cost line shows until the first closing run starts.
+                costLineSeen = prefs.getBoolean("cost_line_seen", false),
+            )
+        }
         refreshPermissions()
         // Slice 14 (R12, F1): seed the alarm clock + phone as protected
         // BEFORE the first list is built — synchronously, so Close All can
@@ -275,16 +293,23 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                         userProtected = reason == KeepReason.UserProtected,
                     )
                 }
+                // Slice 16 (J): locked/protected apps sort LAST, not top.
                 val running = installed.filter { AppCategories.isRunning(it) && !isLauncher(it.packageName) }
-                    .map(::row).sortedWith(compareByDescending<HomeApp> { it.isKept }.thenBy { it.label.lowercase() })
+                    .map(::row).sortedWith(compareBy<HomeApp> { it.isKept }.thenBy { it.label.lowercase() })
                 val other = installed.filter { AppCategories.belongsToOtherTab(it) && !isLauncher(it.packageName) }.map(::row)
                 val core = installed.filter { it.packageName != context.packageName && (AppCategories.isCore(it.packageName) || isLauncher(it.packageName)) }.map(::row)
                 Triple(running, other, core)
             }
-            _state.update { it.copy(apps = rows.first, otherApps = rows.second, coreApps = rows.third, loading = false,
+            _state.update { it.copy(apps = rows.first, otherApps = rows.second, coreApps = rows.third, loading = false, refreshing = false,
                 // Slice 14 (R16): a selection can only ever hold bulk-closable apps — a system app must never sit in "Close selected • N".
                 selectedRunning = it.selectedRunning.intersect(rows.first.filter(::bulkClosable).map { row -> row.packageName }.toSet())) }
         }
+    }
+
+    /** Slice 16 (G): Refresh gives visible feedback while the list reloads. */
+    fun refreshApps() {
+        _state.update { it.copy(refreshing = true) }
+        loadApps()
     }
 
     /** Real foreground minutes in the extracted engine's 7-day usage window. */
@@ -331,7 +356,7 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
             val nowProtected = withContext(Dispatchers.IO) {
                 dev.killer.engine.UserKeepSafe.toggleUserProtected(context, packageName)
             }
-            showToast(if (nowProtected) "Kept safe — Killer won't close it." else "Removed from Keep Safe.")
+            showToast(if (nowProtected) "Kept safe — Killer won't close it." else "Removed from Keep Safe.", success = true)
             loadApps()
         }
     }
@@ -351,7 +376,9 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun setTab(tab: AppTab) = _state.update { it.copy(tab = tab) }
 
-    fun showToast(text: String?) = _state.update { it.copy(toast = text) }
+    /** Slice 16 (C): ✓ only on success — errors and info never wear one. */
+    fun showToast(text: String?, success: Boolean = false) =
+        _state.update { it.copy(toast = text, toastSuccess = success) }
 
     // --------------------------------------------------------------- closing
 
@@ -395,8 +422,12 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                 keptSafeCount = kept.size,
                 // Slice 14 (R14): Shizuku Ready means the fast path runs and no Settings screens appear.
                 fastPath = it.shizukuStatus == ShizukuStatus.Ready,
+                // Slice 16 (L): the cost line has now been stated once — it never nags again.
+                costLineSeen = true,
             )
         }
+        // Slice 16 (L): persist the once-shown cost line.
+        prefs.edit().putBoolean("cost_line_seen", true).apply()
 
         closeJob = viewModelScope.launch {
             try {
@@ -466,7 +497,11 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
                         ringProgress = 1f,
                         closedCount = summary.closed,
                         skippedCount = summary.skipped,
-                        skippedDetails = report.skipped.map { (pkg, reason) -> "${labels[pkg] ?: pkg}: $reason" },
+                        // Slice 16 (D): only real failures, in plain words —
+                        // "Protected" and "Already stopped" never appear under "Not closed".
+                        skippedDetails = report.skipped
+                            .filter { isFailureReason(it.second) }
+                            .map { (pkg, reason) -> "${labels[pkg] ?: pkg}: ${plainReason(reason)}" },
                         keptSafeCount = kept.size + report.skipped.count { it.second == "Protected" },
                     )
                 }
@@ -494,6 +529,10 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
         overlayController.hide("cancel")
         closeJob?.cancel()
         closeJob = null
+        // Slice 16 (M): on the slow path Settings is in front — changing
+        // Compose state alone leaves the user staring at Settings. Bring
+        // Killer back to the front, on every cancel path.
+        bringKillerToFront()
         _state.update {
             it.copy(
                 screen = Screen.Home,
@@ -503,6 +542,17 @@ class KillerViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         loadApps()
+    }
+
+    /** Best effort: MainActivity to the front (SINGLE_TOP — a no-op when already front). */
+    private fun bringKillerToFront() {
+        try {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
     }
 
     fun dismissToast() = _state.update { it.copy(toast = null) }

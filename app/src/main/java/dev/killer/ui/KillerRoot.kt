@@ -8,12 +8,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,13 +26,20 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
+import dev.killer.ui.components.KillerDialog
+import dev.killer.ui.components.OutlineButton
+import dev.killer.ui.components.PrimaryButton
 import dev.killer.ui.screens.ClosingScreen
 import dev.killer.ui.screens.HomeScreen
 import dev.killer.ui.screens.PermissionsScreen
 import dev.killer.engine.pluralize
 import dev.killer.ui.theme.KillerColors
 import dev.killer.ui.theme.KillerMotion
+import dev.killer.ui.theme.KillerType
 import kotlinx.coroutines.delay
+
+/** Slice 16 (C): long toasts stay up ~4s so they can be read; short ones 2.5s. Pure, for tests. */
+fun toastDurationMs(message: String): Long = if (message.length > 45) 4000 else 2500
 
 /**
  * Navigation across exactly three screens. No nav library: three destinations and
@@ -63,22 +71,32 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
     }
 
     // Toasts are short and calm, never a system dialog.
+    // Slice 16 (C): long messages stay up ~4s, not 2.4s.
     LaunchedEffect(state.toast) {
         if (state.toast != null) {
-            delay(2400)
+            delay(toastDurationMs(state.toast!!))
             viewModel.dismissToast()
         }
     }
 
     if (state.pendingTargets.isNotEmpty()) {
-        AlertDialog(
+        // Slice 16 (D): the app's own dialog — big buttons, plain words.
+        // Slice 14 (R13): "Force stop 1 app?", never "1 apps?".
+        // The confirm appears once per session, by design (see ViewModel).
+        KillerDialog(
             onDismissRequest = viewModel::dismissConfirmation,
-            // Slice 14 (R13): "Force stop 1 app?", never "1 apps?".
-            title = { Text("Force stop ${pluralize(state.pendingTargets.size, "app")}?") },
-            text = { Text("Killer force-stops the selected apps — fast with Shizuku, or through Settings otherwise. You can cancel the queue.") },
-            confirmButton = { TextButton(onClick = viewModel::confirmClosing) { Text("Continue") } },
-            dismissButton = { TextButton(onClick = viewModel::dismissConfirmation) { Text("Cancel") } },
-        )
+            title = "Force stop ${pluralize(state.pendingTargets.size, "app")}?",
+        ) {
+            Text(
+                text = "Killer force-stops the selected apps — fast with Shizuku, or through Settings otherwise. You can cancel the queue.",
+                color = KillerColors.TextSecondary,
+                fontSize = KillerType.Body,
+            )
+            Spacer(Modifier.height(16.dp))
+            PrimaryButton(label = "Continue", onClick = viewModel::confirmClosing)
+            Spacer(Modifier.height(12.dp))
+            OutlineButton(label = "Cancel", onClick = viewModel::dismissConfirmation)
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(KillerColors.Background)) {
@@ -113,7 +131,8 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                         onSelectRunning = viewModel::selectRunning,
                         onClearRunning = viewModel::clearRunning,
                         onCloseSelectedRunning = viewModel::closeSelectedRunning,
-                        onRefresh = viewModel::loadApps,
+                        onRefresh = viewModel::refreshApps,
+                        refreshing = state.refreshing,
                         runningCount = state.apps.size,
                         closableCount = state.closable.size,
                         loading = state.loading,
@@ -127,6 +146,8 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
                         // the Permissions screen already shows.
                         shizukuStatus = state.shizukuStatus,
                         onEnableShizuku = viewModel::onEnableShizuku,
+                        // Slice 16 (L): the cost line shows once, until the first run.
+                        showCostLine = !state.costLineSeen,
                     )
 
                     Screen.Closing -> ClosingScreen(
@@ -153,12 +174,14 @@ fun KillerRoot(viewModel: KillerViewModel = viewModel()) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 88.dp)
+                    // Slice 16 (C, J): clear of the Close button — it never overlaps it.
+                    .padding(bottom = 104.dp)
                     .background(KillerColors.Surface2, shape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50))
                     .padding(horizontal = 20.dp, vertical = 12.dp),
             ) {
                 Text(
-                    text = "✓ $message",
+                    // Slice 16 (C): ✓ only when the action succeeded.
+                    text = if (state.toastSuccess) "✓ $message" else message,
                     color = KillerColors.TextPrimary,
                     fontSize = 15.sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
