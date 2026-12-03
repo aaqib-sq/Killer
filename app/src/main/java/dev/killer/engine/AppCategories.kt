@@ -53,13 +53,10 @@ object AppCategories {
         "com.google.android.apps.nexuslauncher",
         "com.sec.android.app.launcher",
 
-        // Bluetooth, NFC, KeyChain, Settings provider, Shell, Network Stack
-        "com.android.bluetooth",
-        "com.android.nfc",
+        // KeyChain, Settings provider, Shell, Network Stack
         "com.android.keychain",
         "com.android.providers.settings",
         "com.android.shell",
-        "com.google.android.ext.services",
         "com.android.networkstack",
         "com.google.android.networkstack",
     )
